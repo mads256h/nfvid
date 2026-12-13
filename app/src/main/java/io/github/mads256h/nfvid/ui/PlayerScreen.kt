@@ -58,7 +58,8 @@ import androidx.media3.ui.compose.state.rememberErrorState
 import androidx.media3.ui.compose.state.rememberProgressStateWithTickInterval
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import io.github.mads256h.nfvid.player.PlaybackLogger
+import io.github.mads256h.nfvid.player.TransferMonitor
+import io.github.mads256h.nfvid.player.PlaybackDiagnostics
 import io.github.mads256h.nfvid.player.createPlayer
 import kotlinx.coroutines.delay
 import okhttp3.HttpUrl
@@ -70,35 +71,46 @@ private const val CONTROLS_TIMEOUT_MS = 4_000L
  * Full-screen playback of one video.
  *
  * Remote: OK / play-pause toggles playback, left / rewind seeks back 10 s,
- * right / fast-forward seeks forward 30 s, up / down shows the controls,
- * Back closes the player. The player closes by itself at the end.
+ * right / fast-forward seeks forward 30 s, up shows the controls, down /
+ * info / menu toggles the stats panel, Back closes the player. The player
+ * closes by itself at the end.
  */
 @OptIn(UnstableApi::class)
 @Composable
 fun PlayerScreen(url: HttpUrl, title: String, httpClient: OkHttpClient, onExit: () -> Unit) {
     val context = LocalContext.current
-    val player = remember {
-        createPlayer(context.applicationContext, httpClient).apply {
-            addAnalyticsListener(PlaybackLogger())
-            setMediaItem(MediaItem.fromUri(url.toString()))
-            prepare()
-            playWhenReady = true
+    val view = LocalView.current
+    val transfers = remember { TransferMonitor() }
+    val player = remember { createPlayer(context.applicationContext, httpClient, transfers) }
+    val diagnostics = remember(player) {
+        // Attached before prepare() so that no early event is missed.
+        PlaybackDiagnostics(player, view.display, transfers).also { diagnostics ->
+            player.addAnalyticsListener(diagnostics)
+            player.setMediaItem(MediaItem.fromUri(url.toString()))
+            player.prepare()
+            player.playWhenReady = true
         }
     }
     DisposableEffect(player) { onDispose { player.release() } }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.pause() }
+    LaunchedEffect(diagnostics) {
+        while (true) {
+            delay(1_000)
+            diagnostics.tick()
+        }
+    }
 
     val state = rememberPlayerState(player, onEnded = onExit)
     val error = rememberErrorState(player).error
 
     // Keep the TV from going to sleep while a video plays.
-    val view = LocalView.current
     DisposableEffect(view, state.isPlaying) {
         view.keepScreenOn = state.isPlaying
         onDispose { view.keepScreenOn = false }
     }
 
     var controlsVisible by remember { mutableStateOf(true) }
+    var statsVisible by remember { mutableStateOf(false) }
     var interactions by remember { mutableIntStateOf(0) }
     LaunchedEffect(controlsVisible, state.isPlaying, interactions) {
         if (controlsVisible && state.isPlaying) {
@@ -121,7 +133,14 @@ fun PlayerScreen(url: HttpUrl, title: String, httpClient: OkHttpClient, onExit: 
             .focusRequester(focus)
             .focusable()
             .onKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown || error != null) return@onKeyEvent false
+                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                when (event.key) {
+                    Key.DirectionDown, Key.Info, Key.Menu -> {
+                        statsVisible = !statsVisible
+                        return@onKeyEvent true
+                    }
+                }
+                if (error != null) return@onKeyEvent false
                 when (event.key) {
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.MediaPlayPause, Key.Spacebar ->
                         Util.handlePlayPauseButtonAction(player)
@@ -129,7 +148,7 @@ fun PlayerScreen(url: HttpUrl, title: String, httpClient: OkHttpClient, onExit: 
                     Key.MediaPause -> player.pause()
                     Key.DirectionLeft, Key.MediaRewind -> player.seekBack()
                     Key.DirectionRight, Key.MediaFastForward -> player.seekForward()
-                    Key.DirectionUp, Key.DirectionDown -> Unit
+                    Key.DirectionUp -> Unit
                     else -> return@onKeyEvent false
                 }
                 showControls()
@@ -157,10 +176,18 @@ fun PlayerScreen(url: HttpUrl, title: String, httpClient: OkHttpClient, onExit: 
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            Controls(player, title, state)
+            Controls(player, title, state, issueCount = diagnostics.issues.size)
         }
 
         if (error != null) ErrorPanel(error, Modifier.align(Alignment.Center))
+
+        // Overscan-safe insets, as in TvScreen.
+        val safe = Modifier.padding(horizontal = 48.dp, vertical = 27.dp)
+        if (statsVisible) {
+            StatsPanel(diagnostics, view.display, safe.align(Alignment.TopStart))
+        } else {
+            IssueToast(diagnostics, safe.align(Alignment.TopEnd))
+        }
     }
 }
 
@@ -192,7 +219,7 @@ private fun rememberPlayerState(player: Player, onEnded: () -> Unit): PlayerUiSt
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun Controls(player: Player, title: String, state: PlayerUiState) {
+private fun Controls(player: Player, title: String, state: PlayerUiState, issueCount: Int) {
     // Only ticks while the controls are shown.
     val progress = rememberProgressStateWithTickInterval(player, tickIntervalMs = 500)
     Column(
@@ -212,7 +239,11 @@ private fun Controls(player: Player, title: String, state: PlayerUiState) {
         ProgressBar(progress.currentPositionMs, progress.bufferedPositionMs, progress.durationMs)
         Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
             Text(
-                if (state.isPlaying) "Playing" else "Paused",
+                buildString {
+                    append(if (state.isPlaying) "Playing" else "Paused")
+                    if (issueCount > 0) append(" · $issueCount issue${if (issueCount == 1) "" else "s"}")
+                    append(" · ▼ stats")
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color.White,
             )
@@ -259,7 +290,7 @@ private fun ErrorPanel(error: PlaybackException, modifier: Modifier) {
     }
 }
 
-private fun formatTime(ms: Long): String {
+internal fun formatTime(ms: Long): String {
     if (ms < 0) return "--:--"
     val totalSeconds = ms / 1000
     val h = totalSeconds / 3600

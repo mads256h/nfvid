@@ -7,6 +7,7 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -25,12 +26,14 @@ private const val TAG = "nfvid.Player"
  * [httpClient].
  */
 @OptIn(UnstableApi::class)
-fun createPlayer(context: Context, httpClient: OkHttpClient): ExoPlayer {
+fun createPlayer(context: Context, httpClient: OkHttpClient, transferListener: TransferListener? = null): ExoPlayer {
     val renderers = DefaultRenderersFactory(context)
         .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
         .setEnableDecoderFallback(false)
         .setMediaCodecSelector(HardwareVideoCodecSelector)
-    val mediaSources = DefaultMediaSourceFactory(OkHttpDataSource.Factory(httpClient))
+    val mediaSources = DefaultMediaSourceFactory(
+        OkHttpDataSource.Factory(httpClient).setTransferListener(transferListener),
+    )
     val audioAttributes = AudioAttributes.Builder()
         .setUsage(C.USAGE_MEDIA)
         .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)

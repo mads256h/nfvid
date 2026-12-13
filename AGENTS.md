@@ -84,10 +84,15 @@ Package `io.github.mads256h.nfvid`:
   in-memory cache, logging under tag `nfvid.Browse`).
 - `player/` — `createPlayer` (ExoPlayer: hardware-only video decoders, no
   extension decoders, OkHttp data source, keyframe seeking) and
-  `PlaybackLogger` (AnalyticsListener logging under tag `nfvid.Player`).
+  `PlaybackDiagnostics` (AnalyticsListener: logs under tag `nfvid.Player`,
+  holds the state for the stats panel and records `PlaybackIssue`s).
+  `TransferMonitor` measures download speed and file size from the HTTP
+  transfers; `FrameRateMonitor` measures the frame rate from frame
+  timestamps (Matroska files usually don't declare one).
 - `ui/` — Compose screens and Navigation 3 back stack (`NfvidApp`);
   `PlayerScreen` renders through a `SurfaceView` (needed for HDR / Dolby
-  Vision) via Media3 `ContentFrame`.
+  Vision) via Media3 `ContentFrame`; `PlayerDiagnosticsUi` has the issue
+  alert (errors stay on screen) and the stats panel (Down / Info / Menu).
 
 Gotchas:
 
@@ -101,6 +106,15 @@ Gotchas:
 - `adb exec-out screencap` during playback captured the video on the test TV
   while controls were shown, but was black with nothing drawn over the video
   (likely a hardware overlay): check playback with the logs, not screenshots.
+
+## Test device
+
+Philips Google TV (TA5), Android 14, MediaTek MT9972, wired Ethernet,
+reachable with `adb` on the LAN. Hardware decoders: H.264, HEVC, Dolby
+Vision (several decoders; profile 8.6 verified), AV1, VP9, MPEG-2, MPEG-4.
+**No VC-1 decoder**
+(neither hardware nor software), so VC-1 Blu-ray remuxes cannot play their
+video. Passthrough of AC-3, E-AC-3, DTS-HD and TrueHD works.
 
 ## Development environment
 
