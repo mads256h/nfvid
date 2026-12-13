@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -62,6 +63,17 @@ fun TrackPanel(player: Player, onSelect: () -> Unit, onDismiss: () -> Unit, modi
     // Focus starts on the playing audio track, or on "Off" for a video without audio.
     val initial = remember { FocusRequester() }
     val initialAudio = audio.indexOfFirst { it.isSelected }
+    // Start scrolled to that row: a lazy list has not composed rows below the
+    // screen, and a focus request for one of them would be lost (leaving
+    // nothing in the panel focused). Rows: "Audio", the audio tracks,
+    // "Subtitles", "Off", the subtitle tracks.
+    val listState = rememberLazyListState(
+        initialFirstVisibleItemIndex = if (initialAudio >= 0) {
+            audio.take(initialAudio).sumOf { it.length }
+        } else {
+            audio.sumOf { it.length } + 1
+        },
+    )
     InitialFocus(initial)
 
     fun select(group: Tracks.Group, index: Int) {
@@ -73,7 +85,8 @@ fun TrackPanel(player: Player, onSelect: () -> Unit, onDismiss: () -> Unit, modi
     }
 
     LazyColumn(
-        modifier
+        state = listState,
+        modifier = modifier
             .onPreviewKeyEvent {
                 if (it.key != Key.Back) return@onPreviewKeyEvent false
                 if (it.type == KeyEventType.KeyUp) onDismiss()
@@ -85,10 +98,10 @@ fun TrackPanel(player: Player, onSelect: () -> Unit, onDismiss: () -> Unit, modi
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        item { Header("Audio") }
+        item(key = "audio") { Header("Audio") }
         audio.forEachIndexed { groupIndex, group ->
             for (i in 0 until group.length) {
-                item {
+                item(key = "audio:$groupIndex:$i") {
                     TrackItem(
                         label = MediaDescriptions.trackLabel(group.getTrackFormat(i), C.TRACK_TYPE_AUDIO),
                         selected = group.isTrackSelected(i),
@@ -99,8 +112,8 @@ fun TrackPanel(player: Player, onSelect: () -> Unit, onDismiss: () -> Unit, modi
                 }
             }
         }
-        item { Header("Subtitles") }
-        item {
+        item(key = "subtitles") { Header("Subtitles") }
+        item(key = "off") {
             TrackItem(
                 label = "Off",
                 selected = subtitlesOff,
@@ -115,9 +128,9 @@ fun TrackPanel(player: Player, onSelect: () -> Unit, onDismiss: () -> Unit, modi
                 modifier = if (initialAudio < 0) Modifier.focusRequester(initial) else Modifier,
             )
         }
-        subtitles.forEach { group ->
+        subtitles.forEachIndexed { groupIndex, group ->
             for (i in 0 until group.length) {
-                item {
+                item(key = "text:$groupIndex:$i") {
                     TrackItem(
                         label = MediaDescriptions.trackLabel(group.getTrackFormat(i), C.TRACK_TYPE_TEXT),
                         selected = group.isTrackSelected(i),

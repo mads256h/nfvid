@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.Key
@@ -159,6 +160,9 @@ fun PlayerScreen(
     }
 
     val focus = remember { FocusRequester() }
+    // The track panel, and whether the player itself has focus.
+    val panelFocus = remember { FocusRequester() }
+    var playerFocused by remember { mutableStateOf(false) }
     InitialFocus(focus)
     // The track panel takes focus while open; take it back when it closes.
     var hadTracksOpen by remember { mutableStateOf(false) }
@@ -179,10 +183,23 @@ fun PlayerScreen(
             .fillMaxSize()
             .background(Color.Black)
             .focusRequester(focus)
+            .onFocusChanged { playerFocused = it.isFocused }
             .focusable()
             .onKeyEvent { event ->
                 // The track panel handles its own keys (focus moves, Back closes it).
-                if (tracksVisible || event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                if (tracksVisible) {
+                    // Focus should be in the panel; if it never got there, any key moves it.
+                    if (!playerFocused) return@onKeyEvent false
+                    if (event.type == KeyEventType.KeyDown) {
+                        try {
+                            panelFocus.requestFocus()
+                        } catch (_: IllegalStateException) {
+                            // The panel is not laid out yet.
+                        }
+                    }
+                    return@onKeyEvent event.key != Key.Back
+                }
+                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
                 when (event.key) {
                     Key.DirectionDown, Key.Info, Key.Menu -> {
                         statsVisible = !statsVisible
@@ -253,7 +270,7 @@ fun PlayerScreen(
                 player,
                 onSelect = { diagnostics.expectRebuffer("Track change") },
                 onDismiss = { tracksVisible = false },
-                modifier = safe.align(Alignment.TopEnd),
+                modifier = safe.align(Alignment.TopEnd).focusRequester(panelFocus),
             )
         }
     }
