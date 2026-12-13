@@ -70,6 +70,27 @@ management, scraping, accounts, or other extra features unless asked.
   responsive on low-end TV hardware, avoid needless recompositions, and keep
   startup and time-to-first-frame fast.
 
+## Code layout
+
+Package `io.github.mads256h.nfvid`:
+
+- `AppContainer` / `NfvidApplication` — app-wide singletons, including the
+  single shared `OkHttpClient` (use it for streaming too, so connections are
+  reused).
+- `data/` — media sources (`MediaSource`, `parseSourceUrl`), persisted with
+  DataStore by `SourceRepository`.
+- `browse/` — HTTP directory listings: `DirectoryParser` (Jsoup; server
+  agnostic, keeps only direct-child links), `DirectoryRepository` (fetch,
+  in-memory cache, logging under tag `nfvid.Browse`).
+- `ui/` — Compose screens and Navigation 3 back stack (`NfvidApp`).
+
+Gotchas:
+
+- Don't call `MutableList.removeFirst()/removeLast()`: with JDK 21 they
+  compile to `java.util.List` methods that only exist on API 35+. Use
+  `removeAt(...)`.
+- Restore D-pad focus when returning to a list (see `rememberListFocus`).
+
 ## Development environment
 
 All development runs inside the Nix flake dev shell (`flake.nix`), which
