@@ -80,7 +80,8 @@ Package `io.github.mads256h.nfvid`:
   single shared `OkHttpClient` (use it for streaming too, so connections are
   reused).
 - `data/` — media sources (`MediaSource`, `parseSourceUrl`), persisted with
-  DataStore by `SourceRepository`.
+  DataStore by `SourceRepository`; player options (tunneled playback) in
+  `PlayerSettings`, in the same DataStore.
 - `browse/` — HTTP directory listings: `DirectoryParser` (Jsoup; server
   agnostic, keeps only direct-child links), `DirectoryRepository` (fetch,
   in-memory cache, logging under tag `nfvid.Browse`).
@@ -116,10 +117,19 @@ Philips Google TV (TA5), Android 14, MediaTek MT9972, wired Ethernet,
 reachable with `adb` on the LAN. Hardware decoders: H.264, HEVC, Dolby
 Vision (several decoders; profile 8.6 verified), AV1, VP9, MPEG-2, MPEG-4.
 **No VC-1 decoder** (neither hardware nor platform software), so VC-1
-Blu-ray remuxes play through the FFmpeg fallback, dropping about a quarter of
-the frames at 1080p: FFmpeg's VC-1 decoder is single threaded and the CPU is a
+Blu-ray remuxes play through the FFmpeg fallback, dropping about a third of
+the frames (1080p25): FFmpeg's VC-1 decoder is single threaded and the CPU is a
 4-core Cortex-A73 running 32-bit (armeabi-v7a) userspace.
 Passthrough of AC-3, E-AC-3, DTS-HD and TrueHD works.
+
+The display has a single mode (3840x2160 @ 60 Hz): Android cannot switch its
+refresh rate, and `Surface.setFrameRate` hints change nothing, so 23.976 fps
+content gets 3:2 pulldown. The MediaTek H.264 / HEVC / Dolby Vision decoders
+support tunneled playback, which hands frames to the TV's own video pipeline
+(an experiment to let the TV handle film cadence): it is a user setting,
+toggled live with OK in the stats panel, and works with Dolby Vision and
+TrueHD passthrough. Switching it rebuffers (about 1 s off, 6 s on). While
+tunneled, the app cannot see dropped frames.
 
 ## Development environment
 

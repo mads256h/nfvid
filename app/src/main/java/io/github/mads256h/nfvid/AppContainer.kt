@@ -3,6 +3,7 @@ package io.github.mads256h.nfvid
 import android.content.Context
 import androidx.datastore.preferences.preferencesDataStore
 import io.github.mads256h.nfvid.browse.DirectoryRepository
+import io.github.mads256h.nfvid.data.PlayerSettings
 import io.github.mads256h.nfvid.data.SourceRepository
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
@@ -18,5 +19,6 @@ class AppContainer(context: Context) {
         .build()
 
     val sources = SourceRepository(context.settings)
+    val playerSettings = PlayerSettings(context.settings)
     val directories = DirectoryRepository(httpClient)
 }

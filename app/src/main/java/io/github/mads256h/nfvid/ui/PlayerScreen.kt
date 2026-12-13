@@ -21,10 +21,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -52,16 +54,19 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.compose.ContentFrame
 import androidx.media3.ui.compose.SURFACE_TYPE_SURFACE_VIEW
 import androidx.media3.ui.compose.state.rememberErrorState
 import androidx.media3.ui.compose.state.rememberProgressStateWithTickInterval
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
-import io.github.mads256h.nfvid.player.TransferMonitor
+import io.github.mads256h.nfvid.data.PlayerSettings
 import io.github.mads256h.nfvid.player.PlaybackDiagnostics
+import io.github.mads256h.nfvid.player.TransferMonitor
 import io.github.mads256h.nfvid.player.createPlayer
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 
@@ -72,20 +77,40 @@ private const val CONTROLS_TIMEOUT_MS = 4_000L
  *
  * Remote: OK / play-pause toggles playback, left / rewind seeks back 10 s,
  * right / fast-forward seeks forward 30 s, up shows the controls, down /
- * info / menu toggles the stats panel, Back closes the player. The player
+ * info / menu toggles the stats panel (where OK toggles tunneled playback),
+ * Back closes the player. The player
  * closes by itself at the end.
  */
 @OptIn(UnstableApi::class)
 @Composable
-fun PlayerScreen(url: HttpUrl, title: String, httpClient: OkHttpClient, onExit: () -> Unit) {
+fun PlayerScreen(
+    url: HttpUrl,
+    title: String,
+    httpClient: OkHttpClient,
+    settings: PlayerSettings,
+    onExit: () -> Unit,
+) {
     val context = LocalContext.current
     val view = LocalView.current
     val transfers = remember { TransferMonitor() }
     val player = remember { createPlayer(context.applicationContext, httpClient, transfers) }
     val diagnostics = remember(player) {
-        // Attached before prepare() so that no early event is missed.
-        PlaybackDiagnostics(player, view.display, transfers).also { diagnostics ->
-            player.addAnalyticsListener(diagnostics)
+        PlaybackDiagnostics(player, view.display, transfers).also(player::addAnalyticsListener)
+    }
+
+    // Tunneling can change during playback (from the stats panel): the player
+    // then re-creates its renderers. Start only once the setting is known, so
+    // playback does not start in the wrong mode.
+    val scope = rememberCoroutineScope()
+    val tunneling by settings.tunneling.collectAsState(initial = null)
+    LaunchedEffect(tunneling) {
+        val enabled = tunneling ?: return@LaunchedEffect
+        player.trackSelectionParameters = (player.trackSelectionParameters as DefaultTrackSelector.Parameters)
+            .buildUpon()
+            .setTunnelingEnabled(enabled)
+            .build()
+        diagnostics.tunnelingRequested = enabled
+        if (player.mediaItemCount == 0) {
             player.setMediaItem(MediaItem.fromUri(url.toString()))
             player.prepare()
             player.playWhenReady = true
@@ -137,6 +162,11 @@ fun PlayerScreen(url: HttpUrl, title: String, httpClient: OkHttpClient, onExit: 
                 when (event.key) {
                     Key.DirectionDown, Key.Info, Key.Menu -> {
                         statsVisible = !statsVisible
+                        return@onKeyEvent true
+                    }
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> if (statsVisible) {
+                        val enabled = tunneling ?: return@onKeyEvent true
+                        scope.launch { settings.setTunneling(!enabled) }
                         return@onKeyEvent true
                     }
                 }

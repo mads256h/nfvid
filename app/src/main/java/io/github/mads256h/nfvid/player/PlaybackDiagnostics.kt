@@ -86,6 +86,22 @@ class PlaybackDiagnostics(
     var videoSize by mutableStateOf(VideoSize.UNKNOWN)
         private set
 
+    private val tunnelingRequestedState = mutableStateOf(false)
+
+    /** Whether the user asked for tunneled playback (set by the player screen). */
+    var tunnelingRequested: Boolean
+        get() = tunnelingRequestedState.value
+        set(value) {
+            // Changing it mid-playback re-creates the renderers and empties the buffer.
+            if (value != tunnelingRequestedState.value && player.mediaItemCount > 0) restarted("Tunneling change")
+            tunnelingRequestedState.value = value
+            lastReportedAt.remove("tunneling-unavailable") // report again after a toggle
+        }
+
+    /** Whether the current tracks actually play tunneled. */
+    var tunnelingActive by mutableStateOf(false)
+        private set
+
     var timeToFirstFrameMs by mutableStateOf<Long?>(null)
         private set
 
@@ -95,7 +111,11 @@ class PlaybackDiagnostics(
     private val createdAt = SystemClock.elapsedRealtime()
     private var nextIssueId = 0L
     private var hasBeenReady = false
+    // Set while playback restarts after a seek or a tunneling change, which
+    // empty the buffer on purpose: not a stall, and the network gets time to
+    // refill it.
     private var seekStartedAt: Long? = null
+    private var restartReason = "Seek"
     private var lastStartOrSeekAt = SystemClock.elapsedRealtime()
     private var stallStartedAt: Long? = null
     private var lastDroppedCount = 0
@@ -132,6 +152,7 @@ class PlaybackDiagnostics(
 
     /** Periodic checks that have no event of their own. */
     fun tick() {
+        checkTunneling()
         val sample = sample()
         val newlyDropped = sample.droppedFrames - lastDroppedCount
         lastDroppedCount = sample.droppedFrames
@@ -182,6 +203,32 @@ class PlaybackDiagnostics(
         }
     }
 
+    private fun restarted(reason: String) {
+        val now = SystemClock.elapsedRealtime()
+        restartReason = reason
+        seekStartedAt = now
+        bufferWasHealthy = false
+        lastStartOrSeekAt = now
+        stallStartedAt = null
+    }
+
+    private fun checkTunneling() {
+        val active = player.isTunnelingEnabled
+        if (active != tunnelingActive) {
+            tunnelingActive = active
+            Log.i(TAG, "Tunneled playback ${if (active) "active" else "inactive"}")
+        }
+        if (tunnelingRequested && !active && player.playbackState == Player.STATE_READY) {
+            report(
+                kind = "tunneling-unavailable",
+                severity = Severity.Warning,
+                title = "Tunneled playback is not available for this video",
+                detail = "The video decoder (${videoDecoder ?: "?"}) or the audio output does not support it",
+                minIntervalMs = Long.MAX_VALUE,
+            )
+        }
+    }
+
     private fun report(
         kind: String,
         severity: Severity,
@@ -216,10 +263,7 @@ class PlaybackDiagnostics(
         reason: Int,
     ) {
         if (reason == Player.DISCONTINUITY_REASON_SEEK) {
-            seekStartedAt = SystemClock.elapsedRealtime()
-            bufferWasHealthy = false
-            lastStartOrSeekAt = SystemClock.elapsedRealtime()
-            stallStartedAt = null
+            restarted("Seek")
         }
     }
 
@@ -232,7 +276,7 @@ class PlaybackDiagnostics(
             }
             Player.STATE_READY -> {
                 hasBeenReady = true
-                seekStartedAt?.let { Log.i(TAG, "Seek to ${eventTime.currentPlaybackPositionMs} ms took ${now - it} ms") }
+                seekStartedAt?.let { Log.i(TAG, "$restartReason: resumed at ${eventTime.currentPlaybackPositionMs} ms after ${now - it} ms") }
                 seekStartedAt = null
                 stallStartedAt?.let {
                     report(

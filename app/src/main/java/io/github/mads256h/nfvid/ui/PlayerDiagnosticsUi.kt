@@ -120,7 +120,11 @@ fun StatsPanel(diagnostics: PlaybackDiagnostics, display: Display?, modifier: Mo
 private fun statsLines(d: PlaybackDiagnostics, s: PlaybackSample, display: Display?): List<Pair<String, String>> {
     val mode = display?.mode
     val frames = if (s.renderedFrames + s.droppedFrames > 0) {
-        "${s.droppedFrames} dropped / ${s.renderedFrames} rendered (max ${s.maxConsecutiveDropped} in a row)"
+        if (d.tunnelingActive) {
+            "${s.renderedFrames} rendered (dropped frames are not visible while tunneled)"
+        } else {
+            "${s.droppedFrames} dropped / ${s.renderedFrames} rendered (max ${s.maxConsecutiveDropped} in a row)"
+        }
     } else {
         "–"
     }
@@ -145,6 +149,11 @@ private fun statsLines(d: PlaybackDiagnostics, s: PlaybackSample, display: Displ
                 "${it.physicalWidth}x${it.physicalHeight} @ ${MediaDescriptions.fps(it.refreshRate)} Hz ($hdr)"
             } ?: "–"
             ),
+        "Tunneling" to when {
+            !d.tunnelingRequested -> "off (OK to turn on)"
+            d.tunnelingActive -> "on (OK to turn off)"
+            else -> "on, but not available for this video (OK to turn off)"
+        },
         "Frames" to frames,
         "Buffer" to "%.1f s".format(s.bufferedMs / 1000.0),
         "Download" to network,

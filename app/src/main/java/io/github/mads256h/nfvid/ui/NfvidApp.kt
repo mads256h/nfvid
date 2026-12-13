@@ -47,7 +47,7 @@ fun NfvidApp(container: AppContainer, onExit: () -> Unit) {
                 )
             }
             entry<PlayerKey> { key ->
-                PlayerScreen(key.url, key.title, container.httpClient, onExit = ::pop)
+                PlayerScreen(key.url, key.title, container.httpClient, container.playerSettings, onExit = ::pop)
             }
         },
     )
