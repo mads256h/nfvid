@@ -48,8 +48,9 @@ nfvid is a deliberately simple video player app for **Android TV**.
 Keep the app simple: a directory/URL browser and a player. Movie / series
 folders (Radarr / Sonarr naming, `{tmdb=…}` tags) are shown as a poster
 library from the `.nfo` files and artwork next to the videos; the plain file
-list stays reachable ("Browse files"). No library database, accounts, or
-other extra features unless asked.
+list stays reachable ("Browse files"). Playback resumes where it was left, and
+watched videos are marked (per video URL, kept on the device). No library
+database, accounts, or other extra features unless asked.
 
 ## Engineering principles
 
@@ -86,7 +87,9 @@ Package `io.github.mads256h.nfvid`:
   DataStore by `SourceRepository`; player options (tunneled playback, prioritized
   audio / subtitle languages) in `PlayerSettings`, in the same DataStore;
   language names come from `Languages` (ISO 639-1, device locale).
-- `browse/` — HTTP directory listings: `DirectoryParser` (Jsoup; server
+  `WatchHistory` (own DataStore file `watch_history`) keeps each video's
+  resume position and watched mark by URL: watched from 90 % played, no
+  position before 30 s (`WatchState.afterPlaying`).- `browse/` — HTTP directory listings: `DirectoryParser` (Jsoup; server
   agnostic, keeps only direct-child links), `DirectoryRepository` (fetch,
   in-memory cache, logging under tag `nfvid.Browse`).
 - `library/` — movie / series folders: `LibraryFolder` (title, year and ids
@@ -104,6 +107,9 @@ Package `io.github.mads256h.nfvid`:
   or more present) into one grid card; a grid that groups loads all items
   first. There is no collection artwork locally: the card uses the first
   movie's poster.
+  `WatchProgress` counts watched videos of a season, series (without
+  specials) or collection, and merges a movie's files; a series only lists
+  its season folders for this once something in it has a state.
   Images load with Coil through the shared `OkHttpClient`.
 - `player/` — `createPlayer` (ExoPlayer: hardware MediaCodec video decoders,
   FFmpeg renderers after them as the fallback, OkHttp data source,
@@ -124,7 +130,10 @@ Package `io.github.mads256h.nfvid`:
   `BrowseScreen` for library folders unless browsing raw files, and for
   a collection's movies) and the movie page (`MovieScreen`); `SeriesScreen` has the series page (season
   row) and the season page (`SeasonScreen`: episode list and episode
-  details).
+  details). `WatchUi` draws the watched eye and progress bar over posters and
+  stills and has the long-press menu (mark watched / unwatched, clear the
+  resume position); `PlayerScreen` resumes unless started with `fromStart`
+  and saves progress every 10 s, on pause and on leaving.
 
 Gotchas:
 

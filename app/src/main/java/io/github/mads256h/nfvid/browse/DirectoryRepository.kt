@@ -72,7 +72,7 @@ class DirectoryRepository(private val client: OkHttpClient) {
 
     private companion object {
         const val TAG = "nfvid.Browse"
-        const val CACHE_SIZE = 64
+        const val CACHE_SIZE = 512
         const val SLOW_LISTING_MS = 2_000L
     }
 }

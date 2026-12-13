@@ -59,6 +59,10 @@ import io.github.mads256h.nfvid.library.LibraryFolder
 import io.github.mads256h.nfvid.library.LibraryEntry
 import io.github.mads256h.nfvid.library.LibraryItem
 import io.github.mads256h.nfvid.library.LibraryRepository
+import io.github.mads256h.nfvid.library.Season
+import io.github.mads256h.nfvid.library.WatchProgress
+import io.github.mads256h.nfvid.data.WatchHistory
+import io.github.mads256h.nfvid.data.WatchState
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
@@ -82,6 +86,7 @@ fun LibraryGrid(
     title: String,
     folders: List<LibraryFolder>,
     repository: LibraryRepository,
+    history: WatchHistory,
     focus: ListFocus,
     groupCollections: Boolean,
     onOpenMovie: (LibraryFolder) -> Unit,
@@ -116,6 +121,9 @@ fun LibraryGrid(
     val shownItem = shownFolder?.let { rememberLibraryItem(it, repository) }
     var gridFocused by remember { mutableStateOf(false) }
     val fade = rememberSpotlight(focused, gridFocused)
+    val states = rememberWatchStates(history)
+    // The card whose long-press menu (watched / unwatched) is open.
+    var menu by remember { mutableStateOf<LibraryEntry?>(null) }
     val scope = rememberCoroutineScope()
 
     fun open(entry: LibraryEntry) {
@@ -178,15 +186,26 @@ fun LibraryGrid(
                         is LibraryEntry.Single -> PosterCard(
                             entry.folder,
                             rememberLibraryItem(entry.folder, repository),
+                            repository,
+                            states,
                             onClick = { open(entry) },
+                            onLongClick = { menu = entry },
                             modifier = modifier,
                         )
-                        is LibraryEntry.Group -> CollectionCard(entry, repository, onClick = { open(entry) }, modifier = modifier)
+                        is LibraryEntry.Group -> CollectionCard(
+                            entry,
+                            repository,
+                            collectionProgress(entry, repository, states),
+                            onClick = { open(entry) },
+                            onLongClick = { menu = entry },
+                            modifier = modifier,
+                        )
                     }
                 }
             }
         }
     }
+    menu?.let { EntryMenu(it, repository, history, states, onDismiss = { menu = null }) }
 }
 
 /**
@@ -223,10 +242,12 @@ private fun rememberAllLoaded(folders: List<LibraryFolder>, repository: LibraryR
 private fun CollectionCard(
     group: LibraryEntry.Group,
     repository: LibraryRepository,
+    progress: WatchProgress,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Card(onClick = onClick, modifier = modifier.aspectRatio(POSTER_RATIO)) {
+    Card(onClick = onClick, onLongClick = onLongClick, modifier = modifier.aspectRatio(POSTER_RATIO)) {
         Box(Modifier.fillMaxSize()) {
             Poster(repository.cached(group.folders.first())?.metadata?.poster, group.collection.name, Modifier.fillMaxSize())
             Column(
@@ -249,6 +270,7 @@ private fun CollectionCard(
                     color = Color.White.copy(alpha = 0.8f),
                 )
             }
+            WatchOverlay(progress)
         }
     }
 }
@@ -291,7 +313,8 @@ private fun CollectionDetails(group: LibraryEntry.Group, repository: LibraryRepo
 fun MovieScreen(
     folder: LibraryFolder,
     repository: LibraryRepository,
-    onPlay: (DirectoryEntry, String) -> Unit,
+    history: WatchHistory,
+    onPlay: (video: DirectoryEntry, title: String, fromStart: Boolean) -> Unit,
     onBrowseFiles: () -> Unit,
 ) {
     var reloads by remember { mutableStateOf(0) }
@@ -306,6 +329,9 @@ fun MovieScreen(
     }
     val item = state?.getOrNull()
     val metadata = item?.metadata
+    val states = rememberWatchStates(history)
+    val videos = item?.listing?.videos.orEmpty()
+    val watch = WatchProgress.movie(videos, states)
     val firstButton = remember { FocusRequester() }
 
     Box(Modifier.fillMaxSize()) {
@@ -314,7 +340,10 @@ fun MovieScreen(
             Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 27.dp),
             horizontalArrangement = Arrangement.spacedBy(32.dp),
         ) {
-            Poster(metadata?.poster, folder.title, Modifier.width(220.dp))
+            Box(Modifier.width(220.dp)) {
+                Poster(metadata?.poster, folder.title, Modifier.fillMaxWidth())
+                watch?.let { WatchOverlay(it.watched, it.resumeFraction) }
+            }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.weight(1f)) {
                 Text(
                     item?.title ?: folder.title,
@@ -344,15 +373,32 @@ fun MovieScreen(
                     Text("Could not load this movie: ${it.message}", color = MaterialTheme.colorScheme.error)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.padding(top = 8.dp)) {
-                    val videos = item?.listing?.videos.orEmpty()
                     val playTitle = item?.let { if (it.year != null) "${it.title} (${it.year})" else it.title }
                         ?: folder.displayTitle
+                    // Play resumes where the video was left; "Play from start" starts over.
+                    var resumable: DirectoryEntry? = null
                     videos.forEachIndexed { i, video ->
+                        val resume = resumeLabel(states[video.url.toString()])
+                        if (resume != null && resumable == null) resumable = video
                         Button(
-                            onClick = { onPlay(video, playTitle) },
+                            onClick = { onPlay(video, playTitle, false) },
                             modifier = if (i == 0) Modifier.focusRequester(firstButton) else Modifier,
                         ) {
-                            Text(if (videos.size == 1) "Play" else "Play ${video.name}", maxLines = 1)
+                            val label = when {
+                                videos.size == 1 -> resume ?: "Play"
+                                resume != null -> "Resume ${video.name}"
+                                else -> "Play ${video.name}"
+                            }
+                            Text(label, maxLines = 1)
+                        }
+                    }
+                    resumable?.let { video ->
+                        OutlinedButton(onClick = { onPlay(video, playTitle, true) }) { Text("Play from start") }
+                    }
+                    if (videos.isNotEmpty()) {
+                        val watched = watch?.watched == true
+                        OutlinedButton(onClick = { history.setWatched(videos.map { it.url }, !watched) }) {
+                            Text(if (watched) "Mark as unwatched" else "Mark as watched")
                         }
                     }
                     if (state?.isFailure == true) {
@@ -407,9 +453,82 @@ private fun Details(folder: LibraryFolder?, item: LibraryItem?, modifier: Modifi
 }
 
 @Composable
-private fun PosterCard(folder: LibraryFolder, item: LibraryItem?, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Card(onClick = onClick, modifier = modifier.aspectRatio(POSTER_RATIO)) {
-        Poster(item?.metadata?.poster, folder.displayTitle, Modifier.fillMaxSize())
+private fun PosterCard(
+    folder: LibraryFolder,
+    item: LibraryItem?,
+    repository: LibraryRepository,
+    states: Map<String, WatchState>,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(onClick = onClick, onLongClick = onLongClick, modifier = modifier.aspectRatio(POSTER_RATIO)) {
+        Box(Modifier.fillMaxSize()) {
+            Poster(item?.metadata?.poster, folder.displayTitle, Modifier.fillMaxSize())
+            when {
+                item == null -> {}
+                item.isSeries -> WatchOverlay(rememberSeriesProgress(folder.url, item.listing, repository, states))
+                else -> WatchProgress.movie(item.listing.videos, states)?.let { WatchOverlay(it.watched, it.resumeFraction) }
+            }
+        }
+    }
+}
+
+/** Watched movies of a collection (their items are loaded: grouping needs them). */
+private fun collectionProgress(group: LibraryEntry.Group, repository: LibraryRepository, states: Map<String, WatchState>) =
+    WatchProgress(
+        group.folders.count { WatchProgress.movie(repository.cached(it)?.listing?.videos.orEmpty(), states)?.watched == true },
+        group.folders.size,
+    )
+
+/** The long-press menu of a grid card: mark a movie, a whole series or a collection. */
+@Composable
+private fun EntryMenu(
+    entry: LibraryEntry,
+    repository: LibraryRepository,
+    history: WatchHistory,
+    states: Map<String, WatchState>,
+    onDismiss: () -> Unit,
+) {
+    suspend fun videos(folder: LibraryFolder) = (repository.cached(folder) ?: repository.load(folder)).listing.videos
+    when (entry) {
+        is LibraryEntry.Group -> {
+            val progress = collectionProgress(entry, repository, states)
+            WatchMenu(
+                entry.collection.name,
+                history,
+                canMarkWatched = !progress.complete,
+                canMarkUnwatched = entry.folders.any { WatchProgress.anyUnder(it.url.toString(), states) },
+                canClearResume = false,
+                videos = { entry.folders.flatMap { videos(it) }.map { it.url } },
+                onDismiss = onDismiss,
+            )
+        }
+        is LibraryEntry.Single -> {
+            val item = repository.cached(entry.folder)
+            if (item?.isSeries == true) {
+                WatchMenu(
+                    item.title,
+                    history,
+                    canMarkWatched = true,
+                    canMarkUnwatched = WatchProgress.anyUnder(entry.folder.url.toString(), states),
+                    canClearResume = false,
+                    videos = { Season.of(item.listing).flatMap { repository.videos(it) }.map { it.url } },
+                    onDismiss = onDismiss,
+                )
+            } else {
+                val state = WatchProgress.movie(item?.listing?.videos.orEmpty(), states)
+                WatchMenu(
+                    item?.title ?: entry.folder.title,
+                    history,
+                    canMarkWatched = state?.watched != true,
+                    canMarkUnwatched = state != null,
+                    canClearResume = state?.resumeFraction != null,
+                    videos = { videos(entry.folder).map { it.url } },
+                    onDismiss = onDismiss,
+                )
+            }
+        }
     }
 }
 

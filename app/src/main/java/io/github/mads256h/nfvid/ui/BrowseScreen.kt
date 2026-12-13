@@ -28,6 +28,7 @@ import io.github.mads256h.nfvid.browse.DirectoryEntry
 import io.github.mads256h.nfvid.browse.DirectoryListing
 import io.github.mads256h.nfvid.browse.DirectoryRepository
 import io.github.mads256h.nfvid.data.MediaSource
+import io.github.mads256h.nfvid.data.WatchHistory
 import io.github.mads256h.nfvid.library.LibraryEntry
 import io.github.mads256h.nfvid.library.LibraryFolder
 import io.github.mads256h.nfvid.library.LibraryRepository
@@ -53,6 +54,7 @@ fun BrowseScreen(
     url: HttpUrl,
     repository: DirectoryRepository,
     library: LibraryRepository,
+    history: WatchHistory,
     /** Show the plain file list even for a library folder. */
     raw: Boolean,
     onOpenFolder: (HttpUrl) -> Unit,
@@ -80,6 +82,7 @@ fun BrowseScreen(
             title = source.displayName + relativePath(source, url),
             folders = libraryFolders,
             repository = library,
+            history = history,
             focus = focus,
             groupCollections = true,
             onOpenMovie = onOpenMovie,

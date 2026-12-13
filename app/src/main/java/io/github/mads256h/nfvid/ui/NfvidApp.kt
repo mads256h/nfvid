@@ -20,7 +20,7 @@ private data class MovieKey(val source: MediaSource, val folder: LibraryFolder)
 private data class CollectionKey(val source: MediaSource, val group: LibraryEntry.Group)
 private data class SeriesKey(val source: MediaSource, val folder: LibraryFolder)
 private data class SeasonKey(val source: MediaSource, val series: LibraryFolder, val season: Season)
-private data class PlayerKey(val url: HttpUrl, val title: String)
+private data class PlayerKey(val url: HttpUrl, val title: String, val fromStart: Boolean = false)
 private data object SettingsKey
 private data class LanguagesKey(val kind: LanguageKind)
 private data class LanguagePickerKey(val kind: LanguageKind)
@@ -55,6 +55,7 @@ fun NfvidApp(container: AppContainer, onExit: () -> Unit) {
                     url = key.url,
                     repository = container.directories,
                     library = container.library,
+                    history = container.history,
                     raw = key.raw,
                     onOpenFolder = { backStack.add(BrowseKey(key.source, it, key.raw)) },
                     onOpenVideo = { backStack.add(PlayerKey(it.url, it.name)) },
@@ -69,6 +70,7 @@ fun NfvidApp(container: AppContainer, onExit: () -> Unit) {
                     title = key.group.collection.name,
                     folders = key.group.folders,
                     repository = container.library,
+                    history = container.history,
                     focus = rememberListFocus(ready = true),
                     groupCollections = false,
                     onOpenMovie = { backStack.add(MovieKey(key.source, it)) },
@@ -82,6 +84,7 @@ fun NfvidApp(container: AppContainer, onExit: () -> Unit) {
                 SeriesScreen(
                     folder = key.folder,
                     repository = container.library,
+                    history = container.history,
                     onOpenSeason = { backStack.add(SeasonKey(key.source, key.folder, it)) },
                     onBrowseFiles = { backStack.add(BrowseKey(key.source, key.folder.url, raw = true)) },
                 )
@@ -91,7 +94,8 @@ fun NfvidApp(container: AppContainer, onExit: () -> Unit) {
                     series = key.series,
                     season = key.season,
                     repository = container.library,
-                    onPlay = { episode, title -> backStack.add(PlayerKey(episode.video.url, title)) },
+                    history = container.history,
+                    onPlay = { episode, title, fromStart -> backStack.add(PlayerKey(episode.video.url, title, fromStart)) },
                     onBrowseFiles = { backStack.add(BrowseKey(key.source, key.season.url, raw = true)) },
                 )
             }
@@ -99,12 +103,21 @@ fun NfvidApp(container: AppContainer, onExit: () -> Unit) {
                 MovieScreen(
                     folder = key.folder,
                     repository = container.library,
-                    onPlay = { video, title -> backStack.add(PlayerKey(video.url, title)) },
+                    history = container.history,
+                    onPlay = { video, title, fromStart -> backStack.add(PlayerKey(video.url, title, fromStart)) },
                     onBrowseFiles = { backStack.add(BrowseKey(key.source, key.folder.url, raw = true)) },
                 )
             }
             entry<PlayerKey> { key ->
-                PlayerScreen(key.url, key.title, container.httpClient, container.playerSettings, onExit = ::pop)
+                PlayerScreen(
+                    key.url,
+                    key.title,
+                    container.httpClient,
+                    container.playerSettings,
+                    container.history,
+                    fromStart = key.fromStart,
+                    onExit = ::pop,
+                )
             }
             entry<SettingsKey> {
                 SettingsScreen(container.playerSettings, onOpenLanguages = { backStack.add(LanguagesKey(it)) })

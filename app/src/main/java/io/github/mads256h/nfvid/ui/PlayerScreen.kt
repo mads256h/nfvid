@@ -1,5 +1,6 @@
 package io.github.mads256h.nfvid.ui
 
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -64,6 +65,7 @@ import androidx.media3.ui.compose.state.rememberProgressStateWithTickInterval
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import io.github.mads256h.nfvid.data.PlayerSettings
+import io.github.mads256h.nfvid.data.WatchHistory
 import io.github.mads256h.nfvid.player.PlaybackDiagnostics
 import io.github.mads256h.nfvid.player.TransferMonitor
 import io.github.mads256h.nfvid.player.createPlayer
@@ -73,6 +75,8 @@ import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 
 private const val CONTROLS_TIMEOUT_MS = 4_000L
+private const val PROGRESS_SAVE_MS = 10_000L
+private const val TAG = "nfvid.Player"
 
 /**
  * Full-screen playback of one video.
@@ -81,7 +85,8 @@ private const val CONTROLS_TIMEOUT_MS = 4_000L
  * right / fast-forward seeks forward 30 s, up opens the audio / subtitle
  * track panel, down / info / menu toggles the stats panel (where OK toggles
  * tunneled playback), Back closes the player. The player closes by itself at
- * the end.
+ * the end. Playback resumes from the saved position unless [fromStart]; the
+ * position and watched mark are saved to [history].
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -90,6 +95,8 @@ fun PlayerScreen(
     title: String,
     httpClient: OkHttpClient,
     settings: PlayerSettings,
+    history: WatchHistory,
+    fromStart: Boolean,
     onExit: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -121,12 +128,28 @@ fun PlayerScreen(
             .setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT)
             .build()
         if (player.mediaItemCount == 0) {
-            player.setMediaItem(MediaItem.fromUri(url.toString()))
+            // Resume where the video was left, unless asked to start over.
+            val start = if (fromStart) 0L else history.state(url)?.takeIf { it.resumeFraction != null }?.positionMs ?: 0L
+            if (start > 0) Log.i(TAG, "Resuming at ${formatTime(start)}")
+            player.setMediaItem(MediaItem.fromUri(url.toString()), start)
             player.prepare()
             player.playWhenReady = true
         }
     }
-    DisposableEffect(player) { onDispose { player.release() } }
+    // Resume position and watched mark: saved while playing, on pause, at the
+    // end and on leaving. Only once something played, so a video that fails
+    // to start keeps its earlier position.
+    var played by remember { mutableStateOf(false) }
+    fun saveProgress() {
+        val duration = player.duration
+        if (played && duration != C.TIME_UNSET) history.recordPlayback(url, player.currentPosition, duration)
+    }
+    DisposableEffect(player) {
+        onDispose {
+            saveProgress()
+            player.release()
+        }
+    }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.pause() }
     LaunchedEffect(diagnostics) {
         while (true) {
@@ -135,7 +158,18 @@ fun PlayerScreen(
         }
     }
 
-    val state = rememberPlayerState(player, onEnded = onExit)
+    val state = rememberPlayerState(player, onEnded = {
+        saveProgress()
+        onExit()
+    })
+    LaunchedEffect(state.isPlaying) {
+        if (!state.isPlaying) return@LaunchedEffect saveProgress()
+        played = true
+        while (true) {
+            delay(PROGRESS_SAVE_MS)
+            saveProgress()
+        }
+    }
     val error = rememberErrorState(player).error
 
     // Keep the TV from going to sleep while a video plays.

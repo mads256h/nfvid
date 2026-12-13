@@ -5,12 +5,14 @@ import androidx.datastore.preferences.preferencesDataStore
 import io.github.mads256h.nfvid.browse.DirectoryRepository
 import io.github.mads256h.nfvid.data.PlayerSettings
 import io.github.mads256h.nfvid.data.SourceRepository
+import io.github.mads256h.nfvid.data.WatchHistory
 import io.github.mads256h.nfvid.library.LibraryRepository
 import io.github.mads256h.nfvid.library.NfoMetadataSource
 import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 
 private val Context.settings by preferencesDataStore(name = "settings")
+private val Context.watchHistory by preferencesDataStore(name = "watch_history")
 
 /** App-wide singletons. */
 class AppContainer(context: Context) {
@@ -22,6 +24,9 @@ class AppContainer(context: Context) {
 
     val sources = SourceRepository(context.settings)
     val playerSettings = PlayerSettings(context.settings)
+
+    /** Resume positions and watched marks. */
+    val history = WatchHistory(context.watchHistory)
     val directories = DirectoryRepository(httpClient)
 
     /** Movie / series metadata, from the nfo files next to the videos. */

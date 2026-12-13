@@ -52,6 +52,9 @@ import io.github.mads256h.nfvid.library.LibraryFolder
 import io.github.mads256h.nfvid.library.LibraryRepository
 import io.github.mads256h.nfvid.library.Season
 import io.github.mads256h.nfvid.library.SeasonDetails
+import io.github.mads256h.nfvid.library.WatchProgress
+import io.github.mads256h.nfvid.data.WatchHistory
+import io.github.mads256h.nfvid.data.WatchState
 import okhttp3.HttpUrl
 
 /**
@@ -62,6 +65,7 @@ import okhttp3.HttpUrl
 fun SeriesScreen(
     folder: LibraryFolder,
     repository: LibraryRepository,
+    history: WatchHistory,
     onOpenSeason: (Season) -> Unit,
     onBrowseFiles: () -> Unit,
 ) {
@@ -75,6 +79,11 @@ fun SeriesScreen(
     val shownDetails = shown?.let { season ->
         rememberLoad(season, 0, { repository.cached(season) }) { repository.season(folder, season) }?.getOrNull()
     }
+    val states = rememberWatchStates(history)
+    val seasonVideos = rememberSeasonVideos(seasons, repository, WatchProgress.anyUnder(folder.url.toString(), states))
+    val progress = seriesProgress(seasonVideos, states)
+    // The season whose long-press menu is open.
+    var menu by remember { mutableStateOf<Season?>(null) }
     val fallbackFocus = remember { FocusRequester() }
     var rowFocused by remember { mutableStateOf(false) }
     // Resting on a season fades the rest and shows the series fanart.
@@ -96,7 +105,7 @@ fun SeriesScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        metaLine(item, folder, item?.metadata?.status, seasonCount(seasons)),
+                        metaLine(item, folder, item?.metadata?.status, seasonCount(seasons), watchedSummary(progress)),
                         style = MaterialTheme.typography.titleSmall,
                     )
                     item?.metadata?.plot?.let {
@@ -139,9 +148,13 @@ fun SeriesScreen(
                     ) {
                         Card(
                             onClick = { onOpenSeason(season) },
+                            onLongClick = { menu = season },
                             modifier = with(focus) { Modifier.trackFocus(season.url.toString(), keys) },
                         ) {
-                            Poster(season.poster ?: item?.metadata?.poster, season.name, Modifier.fillMaxWidth())
+                            Box {
+                                Poster(season.poster ?: item?.metadata?.poster, season.name, Modifier.fillMaxWidth())
+                                WatchOverlay(seasonVideos[season]?.let { WatchProgress.of(it, states) })
+                            }
                         }
                         Text(season.name, style = MaterialTheme.typography.labelLarge, maxLines = 1)
                     }
@@ -150,6 +163,18 @@ fun SeriesScreen(
         }
     }
     if (state != null && seasons.isEmpty()) InitialFocus(fallbackFocus)
+    menu?.let { season ->
+        val seasonProgress = seasonVideos[season]?.let { WatchProgress.of(it, states) }
+        WatchMenu(
+            "${item?.title ?: folder.title} · ${season.name}",
+            history,
+            canMarkWatched = seasonProgress?.complete != true,
+            canMarkUnwatched = WatchProgress.anyUnder(season.url.toString(), states),
+            canClearResume = false,
+            videos = { repository.videos(season).map { it.url } },
+            onDismiss = { menu = null },
+        )
+    }
 }
 
 /**
@@ -161,7 +186,8 @@ fun SeasonScreen(
     series: LibraryFolder,
     season: Season,
     repository: LibraryRepository,
-    onPlay: (Episode, String) -> Unit,
+    history: WatchHistory,
+    onPlay: (episode: Episode, title: String, fromStart: Boolean) -> Unit,
     onBrowseFiles: () -> Unit,
 ) {
     val seriesItem = rememberLibraryItem(series, repository)
@@ -175,8 +201,12 @@ fun SeasonScreen(
     val seriesTitle = seriesItem?.title ?: series.title
     val fallbackFocus = remember { FocusRequester() }
 
-    fun play(episode: Episode) {
-        onPlay(episode, listOfNotNull(seriesTitle, episode.code, episode.title).joinToString(" · "))
+    val states = rememberWatchStates(history)
+    // The episode whose long-press menu is open.
+    var menu by remember { mutableStateOf<Episode?>(null) }
+
+    fun play(episode: Episode, fromStart: Boolean = false) {
+        onPlay(episode, listOfNotNull(seriesTitle, episode.code, episode.title).joinToString(" · "), fromStart)
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -190,7 +220,10 @@ fun SeasonScreen(
                 Column(Modifier.weight(1f)) {
                     Text(seriesTitle, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Text(season.name, style = MaterialTheme.typography.headlineMedium)
-                    details?.let { Text(seasonSummary(it), style = MaterialTheme.typography.titleSmall) }
+                    details?.let {
+                        val watched = watchedSummary(WatchProgress.of(episodes.map(Episode::video), states))
+                        Text(listOfNotNull(seasonSummary(it), watched).joinToString(" · "), style = MaterialTheme.typography.titleSmall)
+                    }
                 }
                 OutlinedButton(
                     onClick = onBrowseFiles,
@@ -211,9 +244,11 @@ fun SeasonScreen(
                     modifier = Modifier.fillMaxWidth(0.45f).fillMaxHeight(),
                 ) {
                     items(episodes, key = { it.video.url.toString() }) { episode ->
+                        val watch = states[episode.video.url.toString()]
                         ListItem(
                             selected = false,
                             onClick = { play(episode) },
+                            onLongClick = { menu = episode },
                             headlineContent = {
                                 Text(
                                     listOfNotNull(episode.number?.let { "$it." }, episode.title).joinToString(" "),
@@ -223,12 +258,17 @@ fun SeasonScreen(
                             },
                             supportingContent = {
                                 val line = listOfNotNull(
-                                    episode.metadata?.durationSeconds?.let(::formatDuration),
+                                    watch?.let(::watchLine) ?: episode.metadata?.durationSeconds?.let(::formatDuration),
                                     formatDate(episode.metadata?.premiered),
                                 ).joinToString(" · ")
                                 if (line.isNotEmpty()) Text(line, maxLines = 1)
                             },
-                            leadingContent = { Still(episode.metadata?.thumb, Modifier.width(96.dp)) },
+                            leadingContent = {
+                                Box(Modifier.width(96.dp)) {
+                                    Still(episode.metadata?.thumb, Modifier.fillMaxWidth())
+                                    watch?.let { WatchOverlay(it.watched, it.resumeFraction) }
+                                }
+                            },
                             modifier = with(focus) { Modifier.trackFocus(episode.video.url.toString(), keys) },
                         )
                     }
@@ -238,6 +278,28 @@ fun SeasonScreen(
         }
     }
     if (state != null && episodes.isEmpty()) InitialFocus(fallbackFocus)
+    menu?.let { episode ->
+        val watch = states[episode.video.url.toString()]
+        WatchMenu(
+            listOfNotNull(episode.code, episode.title).joinToString(" · "),
+            history,
+            canMarkWatched = watch?.watched != true,
+            canMarkUnwatched = watch != null,
+            canClearResume = watch?.resumeFraction != null,
+            videos = { listOf(episode.video.url) },
+            onDismiss = { menu = null },
+            extra = if (watch?.resumeFraction != null) {
+                listOf(
+                    "Play from start" to {
+                        menu = null
+                        play(episode, fromStart = true)
+                    },
+                )
+            } else {
+                emptyList()
+            },
+        )
+    }
 }
 
 @Composable
@@ -283,6 +345,16 @@ private fun Still(url: HttpUrl?, modifier: Modifier = Modifier) {
                 modifier = Modifier.fillMaxSize(),
             )
         }
+    }
+}
+
+/** "Watched", or "12 min left" for an episode with a resume position. */
+private fun watchLine(state: WatchState): String? {
+    val left = state.durationMs - state.positionMs
+    return when {
+        state.resumeFraction != null -> "${formatDuration((left / 1000).toInt())} left"
+        state.watched -> "Watched"
+        else -> null
     }
 }
 

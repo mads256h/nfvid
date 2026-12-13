@@ -3,6 +3,7 @@ package io.github.mads256h.nfvid.library
 import android.os.SystemClock
 import android.util.Log
 import io.github.mads256h.nfvid.browse.BrowseException
+import io.github.mads256h.nfvid.browse.DirectoryEntry
 import io.github.mads256h.nfvid.browse.DirectoryListing
 import io.github.mads256h.nfvid.browse.DirectoryRepository
 import java.io.IOException
@@ -51,6 +52,12 @@ class LibraryRepository(
     }
 
     fun cached(season: Season): SeasonDetails? = synchronized(seasons) { seasons[season.url] }
+
+    /** The video files of [season], if its folder listing is cached. */
+    fun cachedVideos(season: Season): List<DirectoryEntry>? = directories.cached(season.url)?.videos
+
+    /** The video files of [season] (just the listing, no metadata). Throws [BrowseException]. */
+    suspend fun videos(season: Season): List<DirectoryEntry> = cachedVideos(season) ?: directories.fetch(season.url).videos
 
     // Loads in progress, so a grid card and the details pane share one fetch.
     private val loading = HashMap<Any, Deferred<Any>>()
