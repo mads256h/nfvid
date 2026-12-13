@@ -9,12 +9,15 @@ import io.github.mads256h.nfvid.AppContainer
 import io.github.mads256h.nfvid.data.LanguageKind
 import io.github.mads256h.nfvid.data.MediaSource
 import io.github.mads256h.nfvid.library.LibraryFolder
+import io.github.mads256h.nfvid.library.Season
 import okhttp3.HttpUrl
 
 private data object SourcesKey
 private data object AddSourceKey
 private data class BrowseKey(val source: MediaSource, val url: HttpUrl, val raw: Boolean = false)
 private data class MovieKey(val source: MediaSource, val folder: LibraryFolder)
+private data class SeriesKey(val source: MediaSource, val folder: LibraryFolder)
+private data class SeasonKey(val source: MediaSource, val series: LibraryFolder, val season: Season)
 private data class PlayerKey(val url: HttpUrl, val title: String)
 private data object SettingsKey
 private data class LanguagesKey(val kind: LanguageKind)
@@ -54,7 +57,25 @@ fun NfvidApp(container: AppContainer, onExit: () -> Unit) {
                     onOpenFolder = { backStack.add(BrowseKey(key.source, it, key.raw)) },
                     onOpenVideo = { backStack.add(PlayerKey(it.url, it.name)) },
                     onOpenMovie = { backStack.add(MovieKey(key.source, it)) },
+                    onOpenSeries = { backStack.add(SeriesKey(key.source, it)) },
                     onBrowseFiles = { backStack.add(BrowseKey(key.source, key.url, raw = true)) },
+                )
+            }
+            entry<SeriesKey> { key ->
+                SeriesScreen(
+                    folder = key.folder,
+                    repository = container.library,
+                    onOpenSeason = { backStack.add(SeasonKey(key.source, key.folder, it)) },
+                    onBrowseFiles = { backStack.add(BrowseKey(key.source, key.folder.url, raw = true)) },
+                )
+            }
+            entry<SeasonKey> { key ->
+                SeasonScreen(
+                    series = key.series,
+                    season = key.season,
+                    repository = container.library,
+                    onPlay = { episode, title -> backStack.add(PlayerKey(episode.video.url, title)) },
+                    onBrowseFiles = { backStack.add(BrowseKey(key.source, key.season.url, raw = true)) },
                 )
             }
             entry<MovieKey> { key ->

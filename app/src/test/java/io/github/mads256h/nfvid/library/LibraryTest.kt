@@ -134,4 +134,56 @@ class LibraryTest {
         assertEquals("tvshow.nfo", Artwork.nfoFile(show)?.name)
         assertNull(Artwork.find(show, Artwork.POSTER))
     }
+
+    @Test
+    fun seasons() {
+        val show = DirectoryListing(
+            base,
+            folders = listOf(entry("Season 10", true), entry("Season 2", true), entry("Specials", true), entry("extras-x", true)),
+            videos = emptyList(),
+            otherFiles = listOf(entry("season02-poster.jpg"), entry("season-specials-poster.jpg"), entry("tvshow.nfo")),
+        )
+        val seasons = Season.of(show)
+        assertEquals(listOf("Season 2", "Season 10", "Specials"), seasons.map { it.name })
+        assertEquals(entry("season02-poster.jpg").url, seasons[0].poster)
+        assertNull(seasons[1].poster)
+        assertEquals(entry("season-specials-poster.jpg").url, seasons[2].poster)
+
+        val flat = show.copy(folders = emptyList(), videos = listOf(entry("Show - S01E01.mkv")))
+        assertEquals(listOf(Season(null, base, null)), Season.of(flat))
+    }
+
+    @Test
+    fun episodes() {
+        val named = Episode(entry("The Expanse - S01E02 - The Big Empty.mkv"), null)
+        assertEquals("The Big Empty", named.title)
+        assertEquals("S01E02", named.code)
+
+        val withNfo = Episode(
+            entry("x.mkv"),
+            Metadata(MediaKind.Episode, title = "Dulcinea", season = 1, episode = 1, premiered = "2015-12-14", durationSeconds = 2722),
+        )
+        assertEquals("Dulcinea", withNfo.title)
+        assertEquals("S01E01", withNfo.code)
+        assertEquals("x", Episode(entry("x.mkv"), null).title)
+
+        val second = Episode(entry("y.mkv"), Metadata(MediaKind.Episode, season = 1, episode = 2, premiered = "2015-12-21", durationSeconds = 2600))
+        val details = SeasonDetails(Season(1, base, null), listOf(second, withNfo).sortedWith(SeasonDetails.ORDER))
+        assertEquals(listOf("S01E01", "S01E02"), details.episodes.map { it.code })
+        assertEquals("2015-12-14", details.firstAired)
+        assertEquals("2015-12-21", details.lastAired)
+        assertEquals(5322, details.totalSeconds)
+    }
+
+    @Test
+    fun videoFormat() {
+        fun format(width: Int, height: Int, hdr: String) = NfoParser.parse(
+            "<episodedetails><fileinfo><streamdetails><video><width>$width</width><height>$height</height>" +
+                "<hdrtype>$hdr</hdrtype><durationinseconds>2722</durationinseconds></video></streamdetails></fileinfo></episodedetails>",
+        )!!
+        assertEquals("4K HDR10", format(3840, 2160, "hdr10").videoFormat)
+        assertEquals("4K Dolby Vision", format(3840, 1600, "DolbyVision").videoFormat)
+        assertEquals("1080p", format(1920, 1080, "").videoFormat)
+        assertEquals(2722, format(1920, 1080, "").durationSeconds)
+    }
 }

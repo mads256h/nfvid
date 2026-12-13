@@ -96,6 +96,10 @@ Package `io.github.mads256h.nfvid`:
   files), `MetadataSource` (`NfoMetadataSource`; another source such as TMDB
   can be added and is merged with `Metadata.fillFrom`) and
   `LibraryRepository` (in-memory cache, logs under tag `nfvid.Library`).
+  `Series.kt`: `Season` (season folders and their posters), `Episode` (episode
+  nfo, thumbnail, SxxEyy fallback from the file name) and `SeasonDetails`
+  (air dates, total runtime, format). The nfo files have no per-season text;
+  season plots would need another source (e.g. TMDB).
   Images load with Coil through the shared `OkHttpClient`.
 - `player/` — `createPlayer` (ExoPlayer: hardware MediaCodec video decoders,
   FFmpeg renderers after them as the fallback, OkHttp data source,
@@ -112,7 +116,11 @@ Package `io.github.mads256h.nfvid`:
   `TrackPanel` (Up) picks the audio / subtitle track for the current video
   (overriding the language preferences); `Subtitles` draws cues with
   Media3's `SubtitleView`. `SettingsScreen` edits the language lists and
-  tunneling.
+  tunneling. `LibraryScreen` has the poster grid (`LibraryGrid`, used by
+  `BrowseScreen` for library folders unless browsing raw files) and the
+  movie page (`MovieScreen`); `SeriesScreen` has the series page (season
+  row) and the season page (`SeasonScreen`: episode list and episode
+  details).
 
 Gotchas:
 

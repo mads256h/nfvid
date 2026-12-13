@@ -57,6 +57,7 @@ fun BrowseScreen(
     onOpenFolder: (HttpUrl) -> Unit,
     onOpenVideo: (DirectoryEntry) -> Unit,
     onOpenMovie: (LibraryFolder) -> Unit,
+    onOpenSeries: (LibraryFolder) -> Unit,
     onBrowseFiles: () -> Unit,
 ) {
     var reloads by remember { mutableIntStateOf(0) }
@@ -79,6 +80,7 @@ fun BrowseScreen(
             repository = library,
             focus = focus,
             onOpenMovie = onOpenMovie,
+            onOpenSeries = onOpenSeries,
             onOpenFolder = onOpenFolder,
             onBrowseFiles = onBrowseFiles,
         )

@@ -28,6 +28,14 @@ data class Metadata(
     val certification: String? = null,
     /** ISO date, "1999-10-15". */
     val premiered: String? = null,
+    /** ISO date the series ended. */
+    val endDate: String? = null,
+    /** "Ended", "Continuing", ... */
+    val status: String? = null,
+    /** Of the video file, from its file info. */
+    val durationSeconds: Int? = null,
+    /** "4K HDR10", "1080p", from the file info. */
+    val videoFormat: String? = null,
     val collection: MovieCollection? = null,
     /** Ids by lower-case provider ("tmdb", "tvdb", "imdb", ...). */
     val ids: Map<String, String> = emptyMap(),
@@ -35,6 +43,8 @@ data class Metadata(
     val episode: Int? = null,
     val poster: HttpUrl? = null,
     val fanart: HttpUrl? = null,
+    /** Episode still. */
+    val thumb: HttpUrl? = null,
 ) {
     /** This metadata, with its missing fields taken from [other]. */
     fun fillFrom(other: Metadata): Metadata = copy(
@@ -50,11 +60,16 @@ data class Metadata(
         studios = studios.ifEmpty { other.studios },
         certification = certification ?: other.certification,
         premiered = premiered ?: other.premiered,
+        endDate = endDate ?: other.endDate,
+        status = status ?: other.status,
+        durationSeconds = durationSeconds ?: other.durationSeconds,
+        videoFormat = videoFormat ?: other.videoFormat,
         collection = collection ?: other.collection,
         ids = other.ids + ids,
         season = season ?: other.season,
         episode = episode ?: other.episode,
         poster = poster ?: other.poster,
         fanart = fanart ?: other.fanart,
+        thumb = thumb ?: other.thumb,
     )
 }

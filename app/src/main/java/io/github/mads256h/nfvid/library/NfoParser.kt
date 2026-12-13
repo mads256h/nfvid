@@ -26,6 +26,7 @@ object NfoParser {
             if (type.isNotEmpty() && value.isNotEmpty()) ids[type] = value
         }
         val set = root.sub("set")
+        val video = root.sub("fileinfo")?.sub("streamdetails")?.sub("video")
         return Metadata(
             kind = kind,
             title = root.field("title"),
@@ -40,6 +41,10 @@ object NfoParser {
             studios = root.fields("studio"),
             certification = root.field("mpaa"),
             premiered = root.field("premiered") ?: root.field("aired"),
+            endDate = root.field("enddate"),
+            status = root.field("status"),
+            durationSeconds = video?.field("durationinseconds")?.toIntOrNull()?.takeIf { it > 0 },
+            videoFormat = video?.let(::videoFormat),
             // <set>Name</set> (old) or <set tmdbcolid="8091"><name>Name</name></set>
             collection = set?.let {
                 val name = it.sub("name")?.text()?.trim() ?: it.ownText().trim()
@@ -49,6 +54,26 @@ object NfoParser {
             season = root.field("season")?.toIntOrNull(),
             episode = root.field("episode")?.toIntOrNull(),
         )
+    }
+
+    /** "4K HDR10", "1080p Dolby Vision", "720p". */
+    private fun videoFormat(video: Element): String? {
+        val width = video.field("width")?.toIntOrNull() ?: 0
+        val height = video.field("height")?.toIntOrNull() ?: 0
+        val resolution = when {
+            width >= 3800 || height >= 2100 -> "4K"
+            height > 0 -> "${height}p"
+            else -> null
+        }
+        val hdr = when (video.field("hdrtype")?.lowercase()?.replace(Regex("[^a-z0-9+]"), "")) {
+            null, "", "sdr" -> null
+            "hdr10" -> "HDR10"
+            "hdr10plus", "hdr10+" -> "HDR10+"
+            "hlg" -> "HLG"
+            "dolbyvision", "dv", "dovi" -> "Dolby Vision"
+            else -> "HDR"
+        }
+        return listOfNotNull(resolution, hdr).joinToString(" ").ifEmpty { null }
     }
 
     /** The default rating, else the plain `<rating>` value. */

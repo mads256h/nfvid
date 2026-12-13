@@ -1,5 +1,7 @@
 package io.github.mads256h.nfvid.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +21,7 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -29,6 +32,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -36,6 +41,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
 import androidx.tv.material3.Card
@@ -50,6 +57,10 @@ import io.github.mads256h.nfvid.browse.DirectoryEntry
 import io.github.mads256h.nfvid.library.LibraryFolder
 import io.github.mads256h.nfvid.library.LibraryItem
 import io.github.mads256h.nfvid.library.LibraryRepository
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
+import java.time.format.FormatStyle
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import okhttp3.HttpUrl
@@ -66,6 +77,7 @@ fun LibraryGrid(
     repository: LibraryRepository,
     focus: ListFocus,
     onOpenMovie: (LibraryFolder) -> Unit,
+    onOpenSeries: (LibraryFolder) -> Unit,
     onOpenFolder: (HttpUrl) -> Unit,
     onBrowseFiles: () -> Unit,
 ) {
@@ -73,12 +85,10 @@ fun LibraryGrid(
     val focused = folders.firstOrNull { it.url.toString() == focus.focusedKey } ?: folders.firstOrNull()
     // The backdrop and details follow focus after a short pause, so scrolling
     // quickly through the grid does not load every fanart.
-    var shown by remember { mutableStateOf(focused) }
-    LaunchedEffect(focused) {
-        if (shown != null) delay(DETAILS_DELAY_MS)
-        shown = focused
-    }
+    val shown = rememberSettled(focused)
     val shownItem = shown?.let { rememberLibraryItem(it, repository) }
+    var gridFocused by remember { mutableStateOf(false) }
+    val fade = rememberSpotlight(focused, gridFocused)
     val scope = rememberCoroutineScope()
 
     fun open(folder: LibraryFolder) {
@@ -88,17 +98,24 @@ fun LibraryGrid(
             } catch (_: BrowseException) {
                 null
             }
-            if (item == null || item.isSeries) onOpenFolder(folder.url) else onOpenMovie(folder)
+            when {
+                item == null -> onOpenFolder(folder.url)
+                item.isSeries -> onOpenSeries(folder)
+                else -> onOpenMovie(folder)
+            }
         }
     }
 
     Box(Modifier.fillMaxSize()) {
-        Backdrop(shownItem?.metadata?.fanart)
+        Backdrop(shownItem?.metadata?.fanart, reveal = { fade.value })
         Column(
             Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 27.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.graphicsLayer { alpha = 1f - fade.value },
+            ) {
                 Text(
                     title,
                     style = MaterialTheme.typography.titleLarge,
@@ -114,16 +131,17 @@ fun LibraryGrid(
                 state = rememberLazyGridState(),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
-                // Room for the focused card to grow.
-                contentPadding = PaddingValues(vertical = 12.dp, horizontal = 4.dp),
-                modifier = Modifier.weight(1f),
+                contentPadding = PaddingValues(FOCUS_ROOM),
+                modifier = Modifier.weight(1f).bleed(FOCUS_ROOM).onFocusChanged { gridFocused = it.hasFocus },
             ) {
                 items(folders, key = { it.url.toString() }) { folder ->
+                    val dimmed = folder != focused
                     PosterCard(
                         folder,
                         rememberLibraryItem(folder, repository),
                         onClick = { open(folder) },
-                        modifier = with(focus) { Modifier.trackFocus(folder.url.toString(), keys) },
+                        modifier = with(focus) { Modifier.trackFocus(folder.url.toString(), keys) }
+                            .graphicsLayer { if (dimmed) alpha = dimmedAlpha(fade.value) },
                     )
                 }
             }
@@ -219,7 +237,7 @@ fun MovieScreen(
 
 /** Loads [folder]'s item (cached ones at once); null until loaded or if it fails. */
 @Composable
-private fun rememberLibraryItem(folder: LibraryFolder, repository: LibraryRepository): LibraryItem? {
+internal fun rememberLibraryItem(folder: LibraryFolder, repository: LibraryRepository): LibraryItem? {
     // Keyed state: produceState would keep the previous folder's item when [folder] changes.
     val item = remember(folder) { mutableStateOf(repository.cached(folder)) }
     LaunchedEffect(folder) {
@@ -244,7 +262,7 @@ private fun Details(folder: LibraryFolder?, item: LibraryItem?, modifier: Modifi
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )
-        Text(metaLine(item, folder), style = MaterialTheme.typography.titleSmall)
+        Text(metaLine(item, folder, if (item?.isSeries == true) "Series" else null), style = MaterialTheme.typography.titleSmall)
         item?.metadata?.plot?.let {
             Text(it, style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis)
         }
@@ -260,7 +278,7 @@ private fun PosterCard(folder: LibraryFolder, item: LibraryItem?, onClick: () ->
 
 /** The poster, or [title] on a plain background when there is none (yet). */
 @Composable
-private fun Poster(url: HttpUrl?, title: String, modifier: Modifier = Modifier) {
+internal fun Poster(url: HttpUrl?, title: String, modifier: Modifier = Modifier) {
     Box(
         modifier.aspectRatio(POSTER_RATIO).background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center,
@@ -282,40 +300,124 @@ private fun Poster(url: HttpUrl?, title: String, modifier: Modifier = Modifier) 
     }
 }
 
-/** The fanart behind the screen, darkened towards the text. */
+/**
+ * The fanart behind the screen, darkened towards the text. [reveal] (0 to 1,
+ * read while drawing) shows it brighter and less darkened.
+ */
 @Composable
-private fun BoxScope.Backdrop(url: HttpUrl?) {
+internal fun BoxScope.Backdrop(url: HttpUrl?, reveal: () -> Float = { 0f }) {
     if (url != null) {
         AsyncImage(
             model = ImageRequest.Builder(LocalContext.current).data(url.toString()).crossfade(true).build(),
             contentDescription = null,
             contentScale = ContentScale.Crop,
-            alpha = 0.5f,
-            modifier = Modifier.matchParentSize(),
+            modifier = Modifier.matchParentSize().graphicsLayer { alpha = 0.5f + 0.5f * reveal() },
         )
     }
     val background = MaterialTheme.colorScheme.background
     Box(
-        Modifier.matchParentSize().background(
+        Modifier.matchParentSize().graphicsLayer { alpha = 1f - 0.6f * reveal() }.background(
             Brush.horizontalGradient(0f to background, 0.7f to background.copy(alpha = 0.4f), 1f to Color.Transparent),
         ),
     )
 }
 
-/** "1999 · ★ 8.4 · 2 h 19 min · Drama, Thriller · R" */
-private fun metaLine(item: LibraryItem?, folder: LibraryFolder): String {
+/**
+ * "1999 · ★ 8.4 · 2 h 19 min · Drama, Thriller · R · 4K HDR10", or for a series
+ * "2015–2022 · ★ 8.5 · Drama, Mystery · TV-14", then [extra].
+ */
+internal fun metaLine(item: LibraryItem?, folder: LibraryFolder, vararg extra: String?): String {
     val m = item?.metadata
-    return listOfNotNull(
-        (item?.year ?: folder.year)?.toString(),
-        m?.rating?.let { "★ %.1f".format(it) },
-        m?.runtimeMinutes?.let { if (it >= 60) "${it / 60} h ${it % 60} min" else "$it min" },
-        m?.genres?.takeIf { it.isNotEmpty() }?.take(3)?.joinToString(),
-        m?.certification,
-        if (item?.isSeries == true) "Series" else null,
-    ).joinToString(" · ")
+    val year = item?.year ?: folder.year
+    val endYear = m?.endDate?.take(4)?.toIntOrNull()
+    val years = when {
+        year == null -> null
+        item?.isSeries == true && endYear != null && endYear != year -> "$year–$endYear"
+        item?.isSeries == true && m?.status.equals("Continuing", ignoreCase = true) -> "$year–"
+        else -> year.toString()
+    }
+    return (
+        listOf(
+            years,
+            m?.rating?.let { "★ %.1f".format(it) },
+            m?.runtimeMinutes?.let { formatDuration(it * 60) },
+            m?.genres?.takeIf { it.isNotEmpty() }?.take(3)?.joinToString(),
+            m?.certification,
+            m?.videoFormat,
+        ) + extra
+        ).filterNotNull().joinToString(" · ")
+}
+
+/** "2 h 19 min", "45 min" */
+internal fun formatDuration(seconds: Int): String {
+    val minutes = (seconds + 30) / 60
+    return if (minutes >= 60) "${minutes / 60} h ${minutes % 60} min" else "$minutes min"
+}
+
+/** "Dec 14, 2015" (device locale) from an ISO date, or null. */
+internal fun formatDate(iso: String?): String? = try {
+    iso?.let { LocalDate.parse(it.take(10)).format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM)) }
+} catch (_: DateTimeParseException) {
+    null
+}
+
+/**
+ * Spotlight: when focus has rested on one item ([focused]) for a while, other
+ * items fade out and the backdrop brightens. Returns the fade, 0 to 1; read
+ * it only in graphics layers (`graphicsLayer { alpha = ... }`), so it does not
+ * recompose the list each frame. Off while [active] is false.
+ */
+@Composable
+internal fun rememberSpotlight(focused: Any?, active: Boolean): State<Float> {
+    var spotlight by remember { mutableStateOf(false) }
+    LaunchedEffect(focused, active) {
+        spotlight = false
+        if (!active || focused == null) return@LaunchedEffect
+        delay(SPOTLIGHT_DELAY_MS)
+        spotlight = true
+    }
+    return animateFloatAsState(if (spotlight) 1f else 0f, tween(SPOTLIGHT_FADE_MS), label = "spotlight")
+}
+
+/** Alpha of an item that is not in the spotlight. */
+internal fun dimmedAlpha(fade: Float): Float = 1f - SPOTLIGHT_DIM * fade
+
+/** Room around focusable cards for their focus scale and border. */
+internal val FOCUS_ROOM = 12.dp
+
+/**
+ * Lets a list draw [room] beyond its slot on every side, for content padding
+ * that keeps focused cards unclipped while the items stay aligned with the
+ * rest of the screen.
+ */
+internal fun Modifier.bleed(room: Dp): Modifier = layout { measurable, constraints ->
+    val extra = (room * 2).roundToPx()
+    val placeable = measurable.measure(
+        constraints.copy(
+            maxWidth = if (constraints.hasBoundedWidth) constraints.maxWidth + extra else constraints.maxWidth,
+            maxHeight = if (constraints.hasBoundedHeight) constraints.maxHeight + extra else constraints.maxHeight,
+        ),
+    )
+    layout(placeable.width - extra, placeable.height - extra) { placeable.place(-room.roundToPx(), -room.roundToPx()) }
+}
+
+/** [value], once it has stayed the same for a moment (the first value at once). */
+@Composable
+internal fun <T> rememberSettled(value: T, delayMs: Long = DETAILS_DELAY_MS): T {
+    var settled by remember { mutableStateOf(value) }
+    LaunchedEffect(value) {
+        if (settled != null) delay(delayMs)
+        settled = value
+    }
+    return settled
 }
 
 private const val COLUMNS = 7
 private const val POSTER_RATIO = 2f / 3f
 private const val DETAILS_DELAY_MS = 300L
+private const val SPOTLIGHT_DELAY_MS = 2_500L
+private const val SPOTLIGHT_FADE_MS = 600
+
+/** How far the other posters fade in the spotlight. */
+private const val SPOTLIGHT_DIM = 0.9f
 private val DETAILS_HEIGHT = 150.dp
