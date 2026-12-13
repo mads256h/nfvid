@@ -57,6 +57,10 @@ dependencies {
     // SubtitleView (text and bitmap cues); Media3 has no Compose subtitle renderer.
     implementation(libs.androidx.media3.ui)
     implementation(libs.nextlib.media3ext)
+    // Posters and fanart in the library: downsampled decoding, memory and disk
+    // caches, loaded through our OkHttpClient.
+    implementation(libs.coil.compose)
+    implementation(libs.coil.network.okhttp)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)

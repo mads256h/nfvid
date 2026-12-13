@@ -8,11 +8,13 @@ import androidx.navigation3.ui.NavDisplay
 import io.github.mads256h.nfvid.AppContainer
 import io.github.mads256h.nfvid.data.LanguageKind
 import io.github.mads256h.nfvid.data.MediaSource
+import io.github.mads256h.nfvid.library.LibraryFolder
 import okhttp3.HttpUrl
 
 private data object SourcesKey
 private data object AddSourceKey
-private data class BrowseKey(val source: MediaSource, val url: HttpUrl)
+private data class BrowseKey(val source: MediaSource, val url: HttpUrl, val raw: Boolean = false)
+private data class MovieKey(val source: MediaSource, val folder: LibraryFolder)
 private data class PlayerKey(val url: HttpUrl, val title: String)
 private data object SettingsKey
 private data class LanguagesKey(val kind: LanguageKind)
@@ -47,8 +49,20 @@ fun NfvidApp(container: AppContainer, onExit: () -> Unit) {
                     source = key.source,
                     url = key.url,
                     repository = container.directories,
-                    onOpenFolder = { backStack.add(BrowseKey(key.source, it.url)) },
+                    library = container.library,
+                    raw = key.raw,
+                    onOpenFolder = { backStack.add(BrowseKey(key.source, it, key.raw)) },
                     onOpenVideo = { backStack.add(PlayerKey(it.url, it.name)) },
+                    onOpenMovie = { backStack.add(MovieKey(key.source, it)) },
+                    onBrowseFiles = { backStack.add(BrowseKey(key.source, key.url, raw = true)) },
+                )
+            }
+            entry<MovieKey> { key ->
+                MovieScreen(
+                    folder = key.folder,
+                    repository = container.library,
+                    onPlay = { video, title -> backStack.add(PlayerKey(video.url, title)) },
+                    onBrowseFiles = { backStack.add(BrowseKey(key.source, key.folder.url, raw = true)) },
                 )
             }
             entry<PlayerKey> { key ->

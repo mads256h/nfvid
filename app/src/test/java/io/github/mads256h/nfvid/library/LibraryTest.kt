@@ -1,0 +1,137 @@
+package io.github.mads256h.nfvid.library
+
+import io.github.mads256h.nfvid.browse.DirectoryEntry
+import io.github.mads256h.nfvid.browse.DirectoryListing
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class LibraryTest {
+    private val base = "http://server.lan/movies/".toHttpUrl()
+
+    private fun entry(name: String, folder: Boolean = false) =
+        DirectoryEntry(name, base.newBuilder().addPathSegment(name).apply { if (folder) addPathSegment("") }.build())
+
+    @Test
+    fun folderNames() {
+        val fightClub = LibraryFolder.parse(entry("Fight Club (1999) {tmdb=550}", folder = true))!!
+        assertEquals("Fight Club", fightClub.title)
+        assertEquals(1999, fightClub.year)
+        assertEquals("550", fightClub.tmdbId)
+        assertEquals("Fight Club (1999)", fightClub.displayTitle)
+
+        val madMax = LibraryFolder.parse(entry("Mad Max - Fury Road (2015) {tmdb-76341} {imdb-tt1392190}", true))!!
+        assertEquals("Mad Max - Fury Road", madMax.title)
+        assertEquals(mapOf("tmdb" to "76341", "imdb" to "tt1392190"), madMax.ids)
+
+        val noYear = LibraryFolder.parse(entry("Planet Earth [tvdbid-79257]", true))!!
+        assertEquals("Planet Earth", noYear.title)
+        assertNull(noYear.year)
+        assertEquals("79257", noYear.ids["tvdb"])
+
+        assertNull(LibraryFolder.parse(entry("radarr", true)))
+    }
+
+    @Test
+    fun libraryDetection() {
+        fun listing(vararg folders: String) =
+            DirectoryListing(base, folders.map { entry(it, true) }, emptyList(), emptyList())
+        assertEquals(2, LibraryFolder.libraryOf(listing("A (2000) {tmdb=1}", "B (2001) {tmdb=2}", "extras"))?.size)
+        assertNull(LibraryFolder.libraryOf(listing("movies", "series", "C (2002) {tmdb=3}")))
+        assertNull(LibraryFolder.libraryOf(listing()))
+    }
+
+    @Test
+    fun movieNfo() {
+        val movie = NfoParser.parse(
+            """
+            <?xml version="1.0" encoding="utf-8" standalone="yes"?>
+            <movie>
+              <title>Alien</title>
+              <ratings>
+                <rating name="imdb" max="10" default="true"><value>8.5</value></rating>
+                <rating name="tomatometerallcritics" max="100"><value>93</value></rating>
+              </ratings>
+              <rating>8.2</rating>
+              <tagline />
+              <plot>In space no one can hear you scream.</plot>
+              <runtime>117</runtime>
+              <uniqueid type="tmdb" default="true">348</uniqueid>
+              <uniqueid type="imdb">tt0078748</uniqueid>
+              <genre>Horror</genre>
+              <genre>Science Fiction</genre>
+              <director>Ridley Scott</director>
+              <set tmdbcolid="8091"><name>Alien Collection</name><overview /></set>
+              <premiered>1979-05-25</premiered>
+              <year>1979</year>
+              <fileinfo><streamdetails><video><codec>HEVC</codec></video></streamdetails></fileinfo>
+            </movie>
+            """.trimIndent(),
+        )!!
+        assertEquals(MediaKind.Movie, movie.kind)
+        assertEquals("Alien", movie.title)
+        assertEquals(1979, movie.year)
+        assertEquals(8.5, movie.rating!!, 0.001)
+        assertNull(movie.tagline)
+        assertEquals(117, movie.runtimeMinutes)
+        assertEquals(listOf("Horror", "Science Fiction"), movie.genres)
+        assertEquals(listOf("Ridley Scott"), movie.directors)
+        assertEquals(MovieCollection("Alien Collection", "8091"), movie.collection)
+        assertEquals(mapOf("tmdb" to "348", "imdb" to "tt0078748"), movie.ids)
+    }
+
+    @Test
+    fun seriesAndEpisodeNfo() {
+        val show = NfoParser.parse(
+            "<tvshow><title>Breaking Bad</title><rating>9.5</rating><premiered>2008-01-20</premiered>" +
+                "<uniqueid type=\"tvdb\" default=\"true\">81189</uniqueid><uniqueid type=\"tmdb\">1396</uniqueid></tvshow>",
+        )!!
+        assertEquals(MediaKind.Series, show.kind)
+        assertEquals(2008, show.year)
+        assertEquals(9.5, show.rating!!, 0.001)
+        assertEquals("1396", show.ids["tmdb"])
+
+        val episode = NfoParser.parse(
+            "<episodedetails><title>Pilot</title><season>1</season><episode>1</episode><aired>2008-01-20</aired></episodedetails>",
+        )!!
+        assertEquals(MediaKind.Episode, episode.kind)
+        assertEquals(1, episode.season)
+        assertEquals(1, episode.episode)
+        assertEquals("2008-01-20", episode.premiered)
+
+        assertNull(NfoParser.parse("<html><body>Not found</body></html>"))
+    }
+
+    @Test
+    fun fillFrom() {
+        val nfo = Metadata(MediaKind.Movie, title = "Alien", ids = mapOf("tmdb" to "348"))
+        val other = Metadata(MediaKind.Movie, title = "ignored", plot = "plot", ids = mapOf("tmdb" to "x", "imdb" to "tt1"))
+        val merged = nfo.fillFrom(other)
+        assertEquals("Alien", merged.title)
+        assertEquals("plot", merged.plot)
+        assertEquals(mapOf("tmdb" to "348", "imdb" to "tt1"), merged.ids)
+    }
+
+    @Test
+    fun artwork() {
+        val listing = DirectoryListing(
+            base,
+            folders = emptyList(),
+            videos = listOf(entry("Alien (1979).mkv")),
+            otherFiles = listOf(
+                entry("Alien (1979).nfo"),
+                entry("Alien (1979)-fanart.jpg"),
+                entry("other.nfo"),
+                entry("poster.jpg"),
+            ),
+        )
+        assertEquals("Alien (1979).nfo", Artwork.nfoFile(listing)?.name)
+        assertEquals(entry("poster.jpg").url, Artwork.find(listing, Artwork.POSTER))
+        assertEquals(entry("Alien (1979)-fanart.jpg").url, Artwork.find(listing, Artwork.FANART))
+
+        val show = listing.copy(videos = emptyList(), otherFiles = listOf(entry("tvshow.nfo"), entry("season01-poster.jpg")))
+        assertEquals("tvshow.nfo", Artwork.nfoFile(show)?.name)
+        assertNull(Artwork.find(show, Artwork.POSTER))
+    }
+}

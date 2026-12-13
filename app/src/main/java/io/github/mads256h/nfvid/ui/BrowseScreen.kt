@@ -28,6 +28,8 @@ import io.github.mads256h.nfvid.browse.DirectoryEntry
 import io.github.mads256h.nfvid.browse.DirectoryListing
 import io.github.mads256h.nfvid.browse.DirectoryRepository
 import io.github.mads256h.nfvid.data.MediaSource
+import io.github.mads256h.nfvid.library.LibraryFolder
+import io.github.mads256h.nfvid.library.LibraryRepository
 import okhttp3.HttpUrl
 
 private sealed interface BrowseState {
@@ -49,8 +51,13 @@ fun BrowseScreen(
     source: MediaSource,
     url: HttpUrl,
     repository: DirectoryRepository,
-    onOpenFolder: (DirectoryEntry) -> Unit,
+    library: LibraryRepository,
+    /** Show the plain file list even for a library folder. */
+    raw: Boolean,
+    onOpenFolder: (HttpUrl) -> Unit,
     onOpenVideo: (DirectoryEntry) -> Unit,
+    onOpenMovie: (LibraryFolder) -> Unit,
+    onBrowseFiles: () -> Unit,
 ) {
     var reloads by remember { mutableIntStateOf(0) }
     val state by produceState<BrowseState>(BrowseState.Loading, url, reloads) {
@@ -63,6 +70,20 @@ fun BrowseScreen(
         }
     }
     val focus = rememberListFocus(ready = state is BrowseState.Loaded)
+    val listing = (state as? BrowseState.Loaded)?.listing
+    val libraryFolders = remember(listing, raw) { listing?.takeUnless { raw }?.let(LibraryFolder::libraryOf) }
+    if (libraryFolders != null) {
+        LibraryGrid(
+            title = source.displayName + relativePath(source, url),
+            folders = libraryFolders,
+            repository = library,
+            focus = focus,
+            onOpenMovie = onOpenMovie,
+            onOpenFolder = onOpenFolder,
+            onBrowseFiles = onBrowseFiles,
+        )
+        return
+    }
 
     TvScreen {
         Text(
@@ -83,7 +104,7 @@ fun BrowseScreen(
                 s.refreshError?.let {
                     Text("Could not refresh, showing cached contents: $it", color = MaterialTheme.colorScheme.error)
                 }
-                Listing(s.listing, focus, onOpenFolder, onOpenVideo)
+                Listing(s.listing, focus, { onOpenFolder(it.url) }, onOpenVideo)
             }
         }
     }

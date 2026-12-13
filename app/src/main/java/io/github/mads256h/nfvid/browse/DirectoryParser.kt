@@ -19,7 +19,7 @@ object DirectoryParser {
         val seen = HashSet<HttpUrl>()
         val folders = ArrayList<DirectoryEntry>()
         val videos = ArrayList<DirectoryEntry>()
-        var otherFiles = 0
+        val otherFiles = ArrayList<DirectoryEntry>()
 
         for (link in Jsoup.parse(html).select("a[href]")) {
             val url = directoryUrl.resolve(link.attr("href")) ?: continue
@@ -43,7 +43,7 @@ object DirectoryParser {
             when {
                 isFolder -> folders += DirectoryEntry(name, url)
                 isVideoFileName(name) -> videos += DirectoryEntry(name, url)
-                else -> otherFiles++
+                else -> otherFiles += DirectoryEntry(name, url)
             }
         }
 
@@ -52,7 +52,7 @@ object DirectoryParser {
             url = directoryUrl,
             folders = folders.sortedWith(byName),
             videos = videos.sortedWith(byName),
-            otherFileCount = otherFiles,
+            otherFiles = otherFiles.sortedWith(byName),
         )
     }
 }

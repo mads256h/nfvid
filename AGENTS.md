@@ -45,8 +45,11 @@ nfvid is a deliberately simple video player app for **Android TV**.
    viewable details/stats overlay (decoder in use, codec/HDR format, audio
    output mode, display mode, dropped frames, buffer level, throughput).
 
-Keep the app simple: a directory/URL browser and a player. No library
-management, scraping, accounts, or other extra features unless asked.
+Keep the app simple: a directory/URL browser and a player. Movie / series
+folders (Radarr / Sonarr naming, `{tmdb=…}` tags) are shown as a poster
+library from the `.nfo` files and artwork next to the videos; the plain file
+list stays reachable ("Browse files"). No library database, accounts, or
+other extra features unless asked.
 
 ## Engineering principles
 
@@ -86,6 +89,14 @@ Package `io.github.mads256h.nfvid`:
 - `browse/` — HTTP directory listings: `DirectoryParser` (Jsoup; server
   agnostic, keeps only direct-child links), `DirectoryRepository` (fetch,
   in-memory cache, logging under tag `nfvid.Browse`).
+- `library/` — movie / series folders: `LibraryFolder` (title, year and ids
+  from folder names like "Fight Club (1999) {tmdb=550}"; a listing whose
+  subfolders mostly carry such tags is a library), `NfoParser` (Kodi
+  `<movie>` / `<tvshow>` / `<episodedetails>`), `Artwork` (poster / fanart
+  files), `MetadataSource` (`NfoMetadataSource`; another source such as TMDB
+  can be added and is merged with `Metadata.fillFrom`) and
+  `LibraryRepository` (in-memory cache, logs under tag `nfvid.Library`).
+  Images load with Coil through the shared `OkHttpClient`.
 - `player/` — `createPlayer` (ExoPlayer: hardware MediaCodec video decoders,
   FFmpeg renderers after them as the fallback, OkHttp data source,
   keyframe seeking) and

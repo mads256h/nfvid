@@ -42,7 +42,8 @@ class ListFocus(val requester: FocusRequester, initialKey: String?) {
     fun Modifier.trackFocus(key: String, keys: List<String>): Modifier {
         val target = focusedKey?.takeIf { it in keys } ?: keys.firstOrNull()
         val withRequester = if (key == target) focusRequester(requester) else this
-        return withRequester.onFocusChanged { if (it.isFocused) focusedKey = key }
+        // hasFocus: some items (tv-material Card) focus a child of the modifier's node.
+        return withRequester.onFocusChanged { if (it.hasFocus) focusedKey = key }
     }
 }
 

@@ -9,9 +9,11 @@ data class DirectoryListing(
     val url: HttpUrl,
     val folders: List<DirectoryEntry>,
     val videos: List<DirectoryEntry>,
-    /** Files that are not videos (subtitles, .nfo, images, ...); not shown. */
-    val otherFileCount: Int,
-)
+    /** Files that are not videos (subtitles, .nfo, images, ...), in natural order; not shown. */
+    val otherFiles: List<DirectoryEntry>,
+) {
+    val otherFileCount: Int get() = otherFiles.size
+}
 
 private val VIDEO_EXTENSIONS = setOf(
     "3gp", "avi", "flv", "m2ts", "m4v", "mkv", "mov", "mp4", "mpeg", "mpg", "mts", "ogv", "ts",
