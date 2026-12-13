@@ -100,6 +100,10 @@ Package `io.github.mads256h.nfvid`:
   nfo, thumbnail, SxxEyy fallback from the file name) and `SeasonDetails`
   (air dates, total runtime, format). The nfo files have no per-season text;
   season plots would need another source (e.g. TMDB).
+  `LibraryEntry` (Collections.kt) groups movies of the same collection (two
+  or more present) into one grid card; a grid that groups loads all items
+  first. There is no collection artwork locally: the card uses the first
+  movie's poster.
   Images load with Coil through the shared `OkHttpClient`.
 - `player/` — `createPlayer` (ExoPlayer: hardware MediaCodec video decoders,
   FFmpeg renderers after them as the fallback, OkHttp data source,
@@ -117,8 +121,8 @@ Package `io.github.mads256h.nfvid`:
   (overriding the language preferences); `Subtitles` draws cues with
   Media3's `SubtitleView`. `SettingsScreen` edits the language lists and
   tunneling. `LibraryScreen` has the poster grid (`LibraryGrid`, used by
-  `BrowseScreen` for library folders unless browsing raw files) and the
-  movie page (`MovieScreen`); `SeriesScreen` has the series page (season
+  `BrowseScreen` for library folders unless browsing raw files, and for
+  a collection's movies) and the movie page (`MovieScreen`); `SeriesScreen` has the series page (season
   row) and the season page (`SeasonScreen`: episode list and episode
   details).
 

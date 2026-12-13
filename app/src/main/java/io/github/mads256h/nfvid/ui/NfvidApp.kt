@@ -8,6 +8,7 @@ import androidx.navigation3.ui.NavDisplay
 import io.github.mads256h.nfvid.AppContainer
 import io.github.mads256h.nfvid.data.LanguageKind
 import io.github.mads256h.nfvid.data.MediaSource
+import io.github.mads256h.nfvid.library.LibraryEntry
 import io.github.mads256h.nfvid.library.LibraryFolder
 import io.github.mads256h.nfvid.library.Season
 import okhttp3.HttpUrl
@@ -16,6 +17,7 @@ private data object SourcesKey
 private data object AddSourceKey
 private data class BrowseKey(val source: MediaSource, val url: HttpUrl, val raw: Boolean = false)
 private data class MovieKey(val source: MediaSource, val folder: LibraryFolder)
+private data class CollectionKey(val source: MediaSource, val group: LibraryEntry.Group)
 private data class SeriesKey(val source: MediaSource, val folder: LibraryFolder)
 private data class SeasonKey(val source: MediaSource, val series: LibraryFolder, val season: Season)
 private data class PlayerKey(val url: HttpUrl, val title: String)
@@ -58,7 +60,22 @@ fun NfvidApp(container: AppContainer, onExit: () -> Unit) {
                     onOpenVideo = { backStack.add(PlayerKey(it.url, it.name)) },
                     onOpenMovie = { backStack.add(MovieKey(key.source, it)) },
                     onOpenSeries = { backStack.add(SeriesKey(key.source, it)) },
+                    onOpenCollection = { backStack.add(CollectionKey(key.source, it)) },
                     onBrowseFiles = { backStack.add(BrowseKey(key.source, key.url, raw = true)) },
+                )
+            }
+            entry<CollectionKey> { key ->
+                LibraryGrid(
+                    title = key.group.collection.name,
+                    folders = key.group.folders,
+                    repository = container.library,
+                    focus = rememberListFocus(ready = true),
+                    groupCollections = false,
+                    onOpenMovie = { backStack.add(MovieKey(key.source, it)) },
+                    onOpenSeries = { backStack.add(SeriesKey(key.source, it)) },
+                    onOpenCollection = {},
+                    onOpenFolder = { backStack.add(BrowseKey(key.source, it)) },
+                    onBrowseFiles = null,
                 )
             }
             entry<SeriesKey> { key ->

@@ -28,6 +28,7 @@ import io.github.mads256h.nfvid.browse.DirectoryEntry
 import io.github.mads256h.nfvid.browse.DirectoryListing
 import io.github.mads256h.nfvid.browse.DirectoryRepository
 import io.github.mads256h.nfvid.data.MediaSource
+import io.github.mads256h.nfvid.library.LibraryEntry
 import io.github.mads256h.nfvid.library.LibraryFolder
 import io.github.mads256h.nfvid.library.LibraryRepository
 import okhttp3.HttpUrl
@@ -58,6 +59,7 @@ fun BrowseScreen(
     onOpenVideo: (DirectoryEntry) -> Unit,
     onOpenMovie: (LibraryFolder) -> Unit,
     onOpenSeries: (LibraryFolder) -> Unit,
+    onOpenCollection: (LibraryEntry.Group) -> Unit,
     onBrowseFiles: () -> Unit,
 ) {
     var reloads by remember { mutableIntStateOf(0) }
@@ -79,8 +81,10 @@ fun BrowseScreen(
             folders = libraryFolders,
             repository = library,
             focus = focus,
+            groupCollections = true,
             onOpenMovie = onOpenMovie,
             onOpenSeries = onOpenSeries,
+            onOpenCollection = onOpenCollection,
             onOpenFolder = onOpenFolder,
             onBrowseFiles = onBrowseFiles,
         )

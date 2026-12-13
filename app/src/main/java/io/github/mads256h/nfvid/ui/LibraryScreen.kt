@@ -23,6 +23,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -55,20 +56,26 @@ import coil3.request.crossfade
 import io.github.mads256h.nfvid.browse.BrowseException
 import io.github.mads256h.nfvid.browse.DirectoryEntry
 import io.github.mads256h.nfvid.library.LibraryFolder
+import io.github.mads256h.nfvid.library.LibraryEntry
 import io.github.mads256h.nfvid.library.LibraryItem
 import io.github.mads256h.nfvid.library.LibraryRepository
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.time.format.FormatStyle
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import okhttp3.HttpUrl
 
 /**
  * A library folder (movies or series named with id tags) as a poster grid.
  * The focused item's fanart, title and plot fill the top of the screen.
- * "Browse files" (above the grid) shows the plain file list instead.
+ * With [groupCollections], movies of the same collection share one card
+ * (this loads every item's metadata first). "Browse files" (above the grid,
+ * if [onBrowseFiles] is given) shows the plain file list instead.
  */
 @Composable
 fun LibraryGrid(
@@ -76,22 +83,44 @@ fun LibraryGrid(
     folders: List<LibraryFolder>,
     repository: LibraryRepository,
     focus: ListFocus,
+    groupCollections: Boolean,
     onOpenMovie: (LibraryFolder) -> Unit,
     onOpenSeries: (LibraryFolder) -> Unit,
+    onOpenCollection: (LibraryEntry.Group) -> Unit,
     onOpenFolder: (HttpUrl) -> Unit,
-    onBrowseFiles: () -> Unit,
+    onBrowseFiles: (() -> Unit)?,
 ) {
-    val keys = remember(folders) { folders.map { it.url.toString() } }
-    val focused = folders.firstOrNull { it.url.toString() == focus.focusedKey } ?: folders.firstOrNull()
+    val loaded = if (groupCollections) rememberAllLoaded(folders, repository) else folders.size
+    val entries = remember(folders, groupCollections, loaded == folders.size) {
+        when {
+            !groupCollections -> LibraryEntry.singles(folders)
+            loaded < folders.size -> null
+            else -> LibraryEntry.grouped(
+                folders,
+                collectionOf = { repository.cached(it)?.metadata?.collection },
+                yearOf = { repository.cached(it)?.year },
+            )
+        }
+    }
+    val keys = remember(entries) { entries.orEmpty().map { it.key } }
+    val focused = entries?.let { list -> list.firstOrNull { it.key == focus.focusedKey } ?: list.firstOrNull() }
+    InitialFocus(focus.requester, ready = entries != null)
     // The backdrop and details follow focus after a short pause, so scrolling
     // quickly through the grid does not load every fanart.
     val shown = rememberSettled(focused)
-    val shownItem = shown?.let { rememberLibraryItem(it, repository) }
+    val shownFolder = when (shown) {
+        is LibraryEntry.Single -> shown.folder
+        is LibraryEntry.Group -> shown.folders.first()
+        null -> null
+    }
+    val shownItem = shownFolder?.let { rememberLibraryItem(it, repository) }
     var gridFocused by remember { mutableStateOf(false) }
     val fade = rememberSpotlight(focused, gridFocused)
     val scope = rememberCoroutineScope()
 
-    fun open(folder: LibraryFolder) {
+    fun open(entry: LibraryEntry) {
+        if (entry is LibraryEntry.Group) return onOpenCollection(entry)
+        val folder = (entry as LibraryEntry.Single).folder
         scope.launch {
             val item = try {
                 repository.load(folder)
@@ -123,9 +152,16 @@ fun LibraryGrid(
                     overflow = TextOverflow.StartEllipsis,
                     modifier = Modifier.weight(1f),
                 )
-                OutlinedButton(onClick = onBrowseFiles) { Text("Browse files") }
+                if (onBrowseFiles != null) OutlinedButton(onClick = onBrowseFiles) { Text("Browse files") }
             }
-            Details(shown, shownItem, Modifier.height(DETAILS_HEIGHT))
+            when (shown) {
+                is LibraryEntry.Group -> CollectionDetails(shown, repository, Modifier.height(DETAILS_HEIGHT))
+                else -> Details(shownFolder, shownItem, Modifier.height(DETAILS_HEIGHT))
+            }
+            if (entries == null) {
+                Text("Loading… $loaded / ${folders.size}", style = MaterialTheme.typography.titleMedium)
+                return@Column
+            }
             LazyVerticalGrid(
                 columns = GridCells.Fixed(COLUMNS),
                 state = rememberLazyGridState(),
@@ -134,18 +170,119 @@ fun LibraryGrid(
                 contentPadding = PaddingValues(FOCUS_ROOM),
                 modifier = Modifier.weight(1f).bleed(FOCUS_ROOM).onFocusChanged { gridFocused = it.hasFocus },
             ) {
-                items(folders, key = { it.url.toString() }) { folder ->
-                    val dimmed = folder != focused
-                    PosterCard(
-                        folder,
-                        rememberLibraryItem(folder, repository),
-                        onClick = { open(folder) },
-                        modifier = with(focus) { Modifier.trackFocus(folder.url.toString(), keys) }
-                            .graphicsLayer { if (dimmed) alpha = dimmedAlpha(fade.value) },
-                    )
+                items(entries, key = { it.key }) { entry ->
+                    val dimmed = entry != focused
+                    val modifier = with(focus) { Modifier.trackFocus(entry.key, keys) }
+                        .graphicsLayer { if (dimmed) alpha = dimmedAlpha(fade.value) }
+                    when (entry) {
+                        is LibraryEntry.Single -> PosterCard(
+                            entry.folder,
+                            rememberLibraryItem(entry.folder, repository),
+                            onClick = { open(entry) },
+                            modifier = modifier,
+                        )
+                        is LibraryEntry.Group -> CollectionCard(entry, repository, onClick = { open(entry) }, modifier = modifier)
+                    }
                 }
             }
         }
+    }
+}
+
+/**
+ * Loads the metadata of all [folders] (a few at a time); returns how many are
+ * done. Folders already cached count at once, so a revisit is instant.
+ */
+@Composable
+private fun rememberAllLoaded(folders: List<LibraryFolder>, repository: LibraryRepository): Int {
+    val done = remember(folders) { mutableIntStateOf(folders.count { repository.cached(it) != null }) }
+    LaunchedEffect(folders) {
+        val missing = folders.filter { repository.cached(it) == null }
+        if (missing.isEmpty()) return@LaunchedEffect
+        val permits = Semaphore(PARALLEL_LOADS)
+        coroutineScope {
+            for (folder in missing) {
+                launch {
+                    permits.withPermit {
+                        try {
+                            repository.load(folder)
+                        } catch (_: BrowseException) {
+                            // Logged by the repository; shown as a single item.
+                        }
+                    }
+                    done.intValue++
+                }
+            }
+        }
+    }
+    return done.intValue
+}
+
+/** A collection: its first movie's poster, with the name and count along the bottom. */
+@Composable
+private fun CollectionCard(
+    group: LibraryEntry.Group,
+    repository: LibraryRepository,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(onClick = onClick, modifier = modifier.aspectRatio(POSTER_RATIO)) {
+        Box(Modifier.fillMaxSize()) {
+            Poster(repository.cached(group.folders.first())?.metadata?.poster, group.collection.name, Modifier.fillMaxSize())
+            Column(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .background(Color.Black.copy(alpha = 0.75f))
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    group.collection.name,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "${group.folders.size} movies",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.8f),
+                )
+            }
+        }
+    }
+}
+
+/** "The Lord of the Rings Collection", "3 movies · 2001–2003 · Collection" and the titles. */
+@Composable
+private fun CollectionDetails(group: LibraryEntry.Group, repository: LibraryRepository, modifier: Modifier = Modifier) {
+    val items = group.folders.map { repository.cached(it) }
+    val years = items.mapIndexedNotNull { i, item -> item?.year ?: group.folders[i].year }
+    Column(modifier.fillMaxWidth(0.6f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            group.collection.name,
+            style = MaterialTheme.typography.headlineMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        val span = when {
+            years.isEmpty() -> null
+            years.min() == years.max() -> "${years.min()}"
+            else -> "${years.min()}–${years.max()}"
+        }
+        Text(
+            listOfNotNull("${group.folders.size} movies", span, "Collection").joinToString(" · "),
+            style = MaterialTheme.typography.titleSmall,
+        )
+        Text(
+            group.folders.mapIndexed { i, folder ->
+                val year = items[i]?.year ?: folder.year
+                (items[i]?.title ?: folder.title) + (year?.let { " ($it)" } ?: "")
+            }.joinToString("\n"),
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 4,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -415,6 +552,9 @@ internal fun <T> rememberSettled(value: T, delayMs: Long = DETAILS_DELAY_MS): T 
 private const val COLUMNS = 7
 private const val POSTER_RATIO = 2f / 3f
 private const val DETAILS_DELAY_MS = 300L
+
+/** Metadata loads at a time when a grid needs all of it (collections). */
+private const val PARALLEL_LOADS = 6
 private const val SPOTLIGHT_DELAY_MS = 2_500L
 private const val SPOTLIGHT_FADE_MS = 600
 

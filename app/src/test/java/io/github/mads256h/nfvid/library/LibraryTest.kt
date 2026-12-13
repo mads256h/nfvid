@@ -186,4 +186,30 @@ class LibraryTest {
         assertEquals("1080p", format(1920, 1080, "").videoFormat)
         assertEquals(2722, format(1920, 1080, "").durationSeconds)
     }
+
+    @Test
+    fun collections() {
+        val names = listOf(
+            "Aliens (1986) {tmdb=679}", "Alien (1979) {tmdb=348}", "Fight Club (1999) {tmdb=550}",
+            "Mad Max - Fury Road (2015) {tmdb=76341}", "The Two Towers (2002) {tmdb=121}",
+            "The Fellowship of the Ring (2001) {tmdb=120}",
+        )
+        val folders = names.map { LibraryFolder.parse(entry(it, folder = true))!! }
+        val alien = MovieCollection("Alien Collection", "8091")
+        val rings = MovieCollection("The Lord of the Rings Collection", null)
+        val collections = mapOf(
+            "Alien" to alien, "Aliens" to alien, "Mad Max - Fury Road" to MovieCollection("Mad Max Collection", "8945"),
+            "The Two Towers" to rings, "The Fellowship of the Ring" to rings,
+        )
+        val entries = LibraryEntry.grouped(folders, { collections[it.title] }, { it.year })
+        assertEquals(
+            listOf("Alien Collection", "Fight Club", "Mad Max - Fury Road", "The Lord of the Rings Collection"),
+            entries.map { it.sortName },
+        )
+        val alienGroup = entries[0] as LibraryEntry.Group
+        assertEquals(listOf("Alien", "Aliens"), alienGroup.folders.map { it.title })
+        assertEquals("collection:8091", alienGroup.key)
+        assertEquals(listOf("The Fellowship of the Ring", "The Two Towers"), (entries[3] as LibraryEntry.Group).folders.map { it.title })
+        assertEquals("collection:The Lord of the Rings Collection", entries[3].key)
+    }
 }
