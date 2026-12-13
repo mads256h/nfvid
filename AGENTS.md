@@ -13,8 +13,9 @@ nfvid is a deliberately simple video player app for **Android TV**.
 
 ## Required features
 
-1. **Hardware decoding** — use the device's hardware (MediaCodec) decoders;
-   do not fall back to software decoding by default.
+1. **Hardware decoding** — use the device's hardware (MediaCodec) decoders.
+   Only when there is no hardware decoder for a format, fall back to FFmpeg
+   software decoding, and always report that as a warning.
 2. **Audio passthrough** — bitstream compressed audio (AC-3, E-AC-3 incl.
    Atmos/JOC, DTS, DTS-HD, TrueHD) to the AVR/TV over HDMI instead of decoding
    to PCM, when the output device supports it.
@@ -63,8 +64,9 @@ management, scraping, accounts, or other extra features unless asked.
   `AnalyticsListener` reports dropped frames, decoder events, audio
   underruns, bandwidth and load errors for the diagnostics requirements. Use
   only the Media3 modules actually needed (e.g. `media3-exoplayer`,
-  `media3-ui-compose`); don't add extension decoders unless a format isn't
-  supported in hardware.
+  `media3-ui-compose`). Software decoding comes from FFmpeg through
+  [nextlib](https://github.com/anilbeesetti/nextlib) (Media3's own FFmpeg
+  extension decodes audio only), built from source: see "FFmpeg (nextlib)".
 - **Performance is a primary focus.** Keep the playback path lean (avoid
   unnecessary copies, allocations and main-thread work), keep the UI
   responsive on low-end TV hardware, avoid needless recompositions, and keep
@@ -82,8 +84,9 @@ Package `io.github.mads256h.nfvid`:
 - `browse/` — HTTP directory listings: `DirectoryParser` (Jsoup; server
   agnostic, keeps only direct-child links), `DirectoryRepository` (fetch,
   in-memory cache, logging under tag `nfvid.Browse`).
-- `player/` — `createPlayer` (ExoPlayer: hardware-only video decoders, no
-  extension decoders, OkHttp data source, keyframe seeking) and
+- `player/` — `createPlayer` (ExoPlayer: hardware MediaCodec video decoders,
+  FFmpeg renderers after them as the fallback, OkHttp data source,
+  keyframe seeking) and
   `PlaybackDiagnostics` (AnalyticsListener: logs under tag `nfvid.Player`,
   holds the state for the stats panel and records `PlaybackIssue`s).
   `TransferMonitor` measures download speed and file size from the HTTP
@@ -112,9 +115,11 @@ Gotchas:
 Philips Google TV (TA5), Android 14, MediaTek MT9972, wired Ethernet,
 reachable with `adb` on the LAN. Hardware decoders: H.264, HEVC, Dolby
 Vision (several decoders; profile 8.6 verified), AV1, VP9, MPEG-2, MPEG-4.
-**No VC-1 decoder**
-(neither hardware nor software), so VC-1 Blu-ray remuxes cannot play their
-video. Passthrough of AC-3, E-AC-3, DTS-HD and TrueHD works.
+**No VC-1 decoder** (neither hardware nor platform software), so VC-1
+Blu-ray remuxes play through the FFmpeg fallback, dropping about a quarter of
+the frames at 1080p: FFmpeg's VC-1 decoder is single threaded and the CPU is a
+4-core Cortex-A73 running 32-bit (armeabi-v7a) userspace.
+Passthrough of AC-3, E-AC-3, DTS-HD and TrueHD works.
 
 ## Development environment
 
@@ -135,14 +140,37 @@ nix develop --command ./gradlew assembleDebug
 - Two dev shells: `default` (everything, incl. emulator and Android Studio)
   and `ci` (just what building and testing needs). Keep both working.
 
+## FFmpeg (nextlib)
+
+The FFmpeg decoders come from the `third_party/nextlib` git submodule
+(pinned to a release tag matching our Media3 version), included as a
+composite build (`settings.gradle.kts`) in place of the
+`nextlib-media3ext` Maven artifact. `third_party/patch-nextlib.sh` prepares
+it (run after `git submodule update --init` and after an AGP bump; the build
+fails with a message when needed):
+
+- applies `third_party/patches/nextlib.patch`: adds the VC-1 decoder,
+  builds only the ARM ABIs (so no FFmpeg on the x86 emulator), uses the JDK
+  from the flake and skips the native build when its output is up to date;
+- sets nextlib's AGP version to ours (a build may contain only one).
+
+The first build compiles FFmpeg, dav1d, libass etc. (several minutes); the
+output is in `third_party/nextlib/ffmpeg/output` and cached in CI. The NDK,
+CMake, SDK platform and build-tools versions nextlib needs are the `nextlib`
+set in `flake.nix`: keep them in sync with nextlib's
+`gradle/libs.versions.toml` when updating the submodule (then refresh the
+patch). nextlib is GPL-3.0, like nfvid.
+
 ## CI
 
 `.github/workflows/ci.yml` runs on pushes to `master` and on pull requests:
+checks out submodules, runs `third_party/patch-nextlib.sh`, then
 `nix develop .#ci --command ./gradlew testDebugUnitTest assembleDebug
 assembleRelease`, then uploads the debug and release APKs as artifacts
-(the release APK is unsigned for now). The Nix store and Gradle caches are
-cached between runs.
+(the release APK is unsigned for now). The Nix store, Gradle caches and the
+FFmpeg build output are cached between runs.
 
 Dependabot (`.github/dependabot.yml`) opens weekly update PRs for Gradle
-dependencies, the `flake.lock` inputs and the GitHub Actions used. After a
-nixpkgs or AGP bump, check that the SDK versions still match (see above).
+dependencies, the `flake.lock` inputs, the nextlib submodule and the GitHub
+Actions used. After a nixpkgs or AGP bump, check that the SDK versions still
+match (see above); after a nextlib bump, see "FFmpeg (nextlib)".

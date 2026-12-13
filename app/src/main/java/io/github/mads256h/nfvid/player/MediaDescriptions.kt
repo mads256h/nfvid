@@ -19,6 +19,9 @@ object MediaDescriptions {
 
     fun isPassthroughCapable(mimeType: String?) = mimeType in PASSTHROUGH_MIME_TYPES
 
+    /** Decoders from the FFmpeg extension (nextlib) are named "ffmpeg<version>-<codec>". */
+    fun isSoftwareDecoder(decoderName: String) = decoderName.startsWith("ffmpeg")
+
     fun codecName(mimeType: String?): String = when (mimeType) {
         MimeTypes.VIDEO_H264 -> "H.264"
         MimeTypes.VIDEO_H265 -> "HEVC"

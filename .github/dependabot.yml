@@ -17,3 +17,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
+
+  # third_party/nextlib (FFmpeg decoders). After an update, refresh
+  # third_party/patches/nextlib.patch and the nextlib versions in flake.nix.
+  - package-ecosystem: gitsubmodule
+    directory: /
+    schedule:
+      interval: weekly

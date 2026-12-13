@@ -1,0 +1,4 @@
+[submodule "third_party/nextlib"]
+	path = third_party/nextlib
+	url = https://github.com/anilbeesetti/nextlib.git
+	ignore = dirty

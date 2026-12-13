@@ -16,19 +16,21 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
 import okhttp3.OkHttpClient
 
 private const val TAG = "nfvid.Player"
 
 /**
- * Creates the ExoPlayer used for all playback: hardware video decoders only, no
- * extension (software) decoders, media loaded through the app's shared
+ * Creates the ExoPlayer used for all playback: hardware (MediaCodec) video
+ * decoders first, FFmpeg software decoders (nextlib) only for formats no
+ * MediaCodec decoder supports, media loaded through the app's shared
  * [httpClient].
  */
 @OptIn(UnstableApi::class)
 fun createPlayer(context: Context, httpClient: OkHttpClient, transferListener: TransferListener? = null): ExoPlayer {
-    val renderers = DefaultRenderersFactory(context)
-        .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
+    val renderers = NextRenderersFactory(context)
+        .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         .setEnableDecoderFallback(false)
         .setMediaCodecSelector(HardwareVideoCodecSelector)
     val mediaSources = DefaultMediaSourceFactory(
@@ -51,9 +53,11 @@ fun createPlayer(context: Context, httpClient: OkHttpClient, transferListener: T
 }
 
 /**
- * Offers only hardware-accelerated decoders for video, so playback never
- * silently falls back to a software decoder. Audio decoders are all software
- * and are left as they are (passthrough bypasses them anyway).
+ * Offers only hardware-accelerated MediaCodec decoders for video, so the
+ * platform's software decoders are never used: formats without a hardware
+ * decoder go to the FFmpeg renderer, which the diagnostics report. Audio
+ * decoders are all software and are left as they are (passthrough bypasses
+ * them anyway).
  */
 @OptIn(UnstableApi::class)
 private object HardwareVideoCodecSelector : MediaCodecSelector {

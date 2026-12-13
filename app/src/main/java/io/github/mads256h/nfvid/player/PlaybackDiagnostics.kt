@@ -278,7 +278,7 @@ class PlaybackDiagnostics(
                 title = "Cannot play the $what: ${MediaDescriptions.codecName(format.sampleMimeType)} is not supported",
                 detail = when (support) {
                     C.FORMAT_UNSUPPORTED_SUBTYPE, C.FORMAT_UNSUPPORTED_TYPE ->
-                        if (type == C.TRACK_TYPE_VIDEO) "This device has no hardware decoder for it" else "No decoder for it"
+                        "No hardware or software decoder for it"
                     C.FORMAT_EXCEEDS_CAPABILITIES -> "It exceeds what the decoder can handle (${Format.toLogString(format)})"
                     C.FORMAT_UNSUPPORTED_DRM -> "It is DRM protected"
                     else -> Format.toLogString(format)
@@ -312,8 +312,24 @@ class PlaybackDiagnostics(
         initializedTimestampMs: Long,
         initializationDurationMs: Long,
     ) {
+        val changed = decoderName != videoDecoder
         videoDecoder = decoderName
         Log.i(TAG, "Video decoder: $decoderName (init $initializationDurationMs ms)")
+        // MediaCodec video decoders are hardware only (see createPlayer), so
+        // anything else is the FFmpeg software fallback.
+        if (changed && MediaDescriptions.isSoftwareDecoder(decoderName)) {
+            // The decoder is created before onVideoInputFormatChanged: take the
+            // format from the selected track.
+            val format = player.currentTracks.groups
+                .firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
+                ?.let { group -> (0 until group.length).firstOrNull(group::isTrackSelected)?.let(group::getTrackFormat) }
+            report(
+                kind = "software-video",
+                severity = Severity.Warning,
+                title = "Software decoding: no hardware decoder for ${MediaDescriptions.codecName(format?.sampleMimeType)}",
+                detail = "Using $decoderName on the CPU; expect dropped frames at high resolutions and no HDR",
+            )
+        }
     }
 
     override fun onAudioDecoderInitialized(

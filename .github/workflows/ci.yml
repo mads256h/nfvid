@@ -19,6 +19,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true
+
+      - name: Patch nextlib
+        run: third_party/patch-nextlib.sh
 
       - uses: cachix/install-nix-action@v32
         with:
@@ -31,6 +36,13 @@ jobs:
           primary-key: nix-${{ runner.os }}-${{ hashFiles('flake.nix', 'flake.lock') }}
           restore-prefixes-first-match: nix-${{ runner.os }}-
           gc-max-store-size-linux: 6G
+
+      # The native FFmpeg build (third_party/nextlib) takes a long time; its
+      # setup.sh skips it when the output was built by the same script.
+      - uses: actions/cache@v6
+        with:
+          path: third_party/nextlib/ffmpeg/output
+          key: nextlib-ffmpeg-${{ hashFiles('flake.lock', 'third_party/patches/nextlib.patch') }}-${{ hashFiles('third_party/nextlib/ffmpeg/setup.sh') }}
 
       # Caches ~/.gradle (wrapper, dependencies, build cache).
       - uses: gradle/actions/setup-gradle@v6

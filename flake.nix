@@ -18,6 +18,16 @@
       # Android TV 14. Keep in sync with minSdk/targetSdk in app/build.gradle.kts.
       tvPlatformVersion = "34";
 
+      # What third_party/nextlib (FFmpeg software decoders) builds with: its
+      # gradle/libs.versions.toml (ndk, cmake, androidCompileSdk) and the
+      # build-tools its Android Gradle plugin defaults to.
+      nextlib = {
+        platformVersion = "36";
+        buildToolsVersion = "36.0.0";
+        ndkVersion = "25.2.9519653";
+        cmakeVersion = "3.22.1";
+      };
+
       pkgsFor =
         system:
         import nixpkgs {
@@ -42,10 +52,15 @@
             { full }:
             let
               androidComposition = pkgs.androidenv.composeAndroidPackages {
-                platformVersions = [ platformVersion ] ++ pkgs.lib.optional full tvPlatformVersion;
+                platformVersions = [
+                  platformVersion
+                  nextlib.platformVersion
+                ]
+                ++ pkgs.lib.optional full tvPlatformVersion;
                 buildToolsVersions = [
                   buildToolsVersion
                   "35.0.0"
+                  nextlib.buildToolsVersion
                 ];
                 includeEmulator = full;
                 includeSystemImages = full;
@@ -53,7 +68,10 @@
                 systemImageTypes = [ "android-tv" ];
                 abiVersions = [ "x86" ];
                 includeSources = full;
-                includeNDK = false;
+                # The FFmpeg decoders (third_party/nextlib) are native code.
+                includeNDK = true;
+                ndkVersions = [ nextlib.ndkVersion ];
+                cmakeVersions = [ nextlib.cmakeVersion ];
               };
 
               androidSdk = androidComposition.androidsdk;
@@ -80,6 +98,16 @@
                 (pkgs.gradle.override { java = jdk; })
                 pkgs.kotlin
                 pkgs.ktlint
+                # Native build of FFmpeg and friends (third_party/nextlib/ffmpeg/setup.sh).
+                pkgs.curl
+                pkgs.gnumake
+                pkgs.pkg-config
+                pkgs.meson
+                pkgs.ninja
+                pkgs.nasm
+                pkgs.python3
+                pkgs.gperf
+                pkgs.rsync
               ]
               ++ pkgs.lib.optional full androidStudio;
 
