@@ -103,13 +103,13 @@ fun PlayerScreen(
     // playback does not start in the wrong mode.
     val scope = rememberCoroutineScope()
     val tunneling by settings.tunneling.collectAsState(initial = null)
-    LaunchedEffect(tunneling) {
-        val enabled = tunneling ?: return@LaunchedEffect
+    LaunchedEffect(tunneling, diagnostics.tunnelingFroze) {
+        // Off for this video if tunneled playback froze (see PlaybackDiagnostics).
+        val enabled = diagnostics.updateTunneling(tunneling ?: return@LaunchedEffect)
         player.trackSelectionParameters = (player.trackSelectionParameters as DefaultTrackSelector.Parameters)
             .buildUpon()
             .setTunnelingEnabled(enabled)
             .build()
-        diagnostics.tunnelingRequested = enabled
         if (player.mediaItemCount == 0) {
             player.setMediaItem(MediaItem.fromUri(url.toString()))
             player.prepare()

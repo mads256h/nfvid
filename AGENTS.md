@@ -122,14 +122,19 @@ the frames (1080p25): FFmpeg's VC-1 decoder is single threaded and the CPU is a
 4-core Cortex-A73 running 32-bit (armeabi-v7a) userspace.
 Passthrough of AC-3, E-AC-3, DTS-HD and TrueHD works.
 
-The display has a single mode (3840x2160 @ 60 Hz): Android cannot switch its
-refresh rate, and `Surface.setFrameRate` hints change nothing, so 23.976 fps
-content gets 3:2 pulldown. The MediaTek H.264 / HEVC / Dolby Vision decoders
-support tunneled playback, which hands frames to the TV's own video pipeline
+The display has a single mode (3840x2160 @ 60 Hz), although the panel itself
+runs at 144 Hz (`vendor.mtk.panel.vfreq`): Android cannot switch its refresh
+rate, and `Surface.setFrameRate` hints change nothing, so 23.976 fps
+content gets 3:2 pulldown (judder, also when tunneled). Only the TV's own
+motion settings or an external player with 24 Hz HDMI output can avoid it.
+The MediaTek H.264 / HEVC / Dolby Vision decoders support tunneled playback, which hands frames to the TV's own video pipeline
 (an experiment to let the TV handle film cadence): it is a user setting,
 toggled live with OK in the stats panel, and works with Dolby Vision and
 TrueHD passthrough. Switching it rebuffers (about 1 s off, 6 s on). While
-tunneled, the app cannot see dropped frames.
+tunneled, the app cannot see dropped frames. Tunneled video follows the
+audio clock: it freezes when the audio track ends before the video, so the
+diagnostics detect a frozen picture and switch that video back to normal
+playback.
 
 ## Development environment
 

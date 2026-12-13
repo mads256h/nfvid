@@ -86,17 +86,35 @@ class PlaybackDiagnostics(
     var videoSize by mutableStateOf(VideoSize.UNKNOWN)
         private set
 
-    private val tunnelingRequestedState = mutableStateOf(false)
+    /** Whether the user asked for tunneled playback (the setting). */
+    var tunnelingRequested by mutableStateOf(false)
+        private set
 
-    /** Whether the user asked for tunneled playback (set by the player screen). */
-    var tunnelingRequested: Boolean
-        get() = tunnelingRequestedState.value
-        set(value) {
-            // Changing it mid-playback re-creates the renderers and empties the buffer.
-            if (value != tunnelingRequestedState.value && player.mediaItemCount > 0) restarted("Tunneling change")
-            tunnelingRequestedState.value = value
-            lastReportedAt.remove("tunneling-unavailable") // report again after a toggle
+    /**
+     * Set when tunneled video stopped showing frames during playback (see
+     * [checkTunneledFreeze]): this video then plays without tunneling.
+     */
+    var tunnelingFroze by mutableStateOf(false)
+        private set
+
+    private var tunnelingApplied = false
+
+    /**
+     * Called by the player screen with the setting, initially and whenever it
+     * or [tunnelingFroze] changes. Returns whether the player should tunnel.
+     */
+    fun updateTunneling(requested: Boolean): Boolean {
+        if (requested != tunnelingRequested) {
+            tunnelingRequested = requested
+            tunnelingFroze = false // a toggle tries again
+            lastReportedAt.remove("tunneling-unavailable")
         }
+        val apply = requested && !tunnelingFroze
+        // Changing it mid-playback re-creates the renderers and empties the buffer.
+        if (apply != tunnelingApplied && player.mediaItemCount > 0) restarted("Tunneling change")
+        tunnelingApplied = apply
+        return apply
+    }
 
     /** Whether the current tracks actually play tunneled. */
     var tunnelingActive by mutableStateOf(false)
@@ -154,6 +172,7 @@ class PlaybackDiagnostics(
     fun tick() {
         checkTunneling()
         val sample = sample()
+        checkTunneledFreeze(sample)
         val newlyDropped = sample.droppedFrames - lastDroppedCount
         lastDroppedCount = sample.droppedFrames
         if (newlyDropped > 0) {
@@ -203,6 +222,32 @@ class PlaybackDiagnostics(
         }
     }
 
+    private var lastTunneledRendered = 0
+    private var tunneledStillTicks = 0
+
+    /**
+     * Tunneled video is timed by the audio hardware clock: when the audio
+     * stops (e.g. an audio track shorter than the video) the picture freezes
+     * while the position keeps running. Detect it by the rendered-frame count
+     * not moving during playback.
+     */
+    private fun checkTunneledFreeze(sample: PlaybackSample) {
+        val stuck = tunnelingActive && player.isPlaying && seekStartedAt == null &&
+            sample.renderedFrames == lastTunneledRendered
+        lastTunneledRendered = sample.renderedFrames
+        tunneledStillTicks = if (stuck) tunneledStillTicks + 1 else 0
+        if (tunneledStillTicks == TUNNELED_FREEZE_TICKS) {
+            tunnelingFroze = true
+            report(
+                kind = "tunneling-froze",
+                severity = Severity.Warning,
+                title = "Tunneled video froze: switched to normal playback",
+                detail = "No frame was shown for $TUNNELED_FREEZE_TICKS s. Tunneled video follows the audio " +
+                    "clock, so it stops when the audio does (e.g. an audio track shorter than the video)",
+            )
+        }
+    }
+
     private fun restarted(reason: String) {
         val now = SystemClock.elapsedRealtime()
         restartReason = reason
@@ -218,7 +263,7 @@ class PlaybackDiagnostics(
             tunnelingActive = active
             Log.i(TAG, "Tunneled playback ${if (active) "active" else "inactive"}")
         }
-        if (tunnelingRequested && !active && player.playbackState == Player.STATE_READY) {
+        if (tunnelingRequested && !tunnelingFroze && !active && player.playbackState == Player.STATE_READY) {
             report(
                 kind = "tunneling-unavailable",
                 severity = Severity.Warning,
@@ -493,6 +538,7 @@ class PlaybackDiagnostics(
         private const val COMFORTABLE_BUFFER_MS = 30_000L
         private const val SETTLE_MS = 30_000L
         private const val DROP_WINDOW_MS = 10_000L
+        private const val TUNNELED_FREEZE_TICKS = 3 // s, one tick per second
 
         /** Warn when download speed is below this multiple of the average bitrate. */
         private const val BANDWIDTH_HEADROOM = 1.2

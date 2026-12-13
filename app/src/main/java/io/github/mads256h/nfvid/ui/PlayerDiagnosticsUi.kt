@@ -152,6 +152,7 @@ private fun statsLines(d: PlaybackDiagnostics, s: PlaybackSample, display: Displ
         "Tunneling" to when {
             !d.tunnelingRequested -> "off (OK to turn on)"
             d.tunnelingActive -> "on (OK to turn off)"
+            d.tunnelingFroze -> "on, but off for this video: the picture froze (OK to turn off)"
             else -> "on, but not available for this video (OK to turn off)"
         },
         "Frames" to frames,
