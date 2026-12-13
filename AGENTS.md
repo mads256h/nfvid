@@ -1,0 +1,88 @@
+# AGENTS.md
+
+## Project
+
+nfvid is a deliberately simple video player app for **Android TV**.
+
+- **Target platform: Android 14 (API 34) only.** `minSdk = targetSdk = 34`.
+  Do not add compatibility code, version checks or fallbacks for older
+  Android releases; use API 34 platform APIs directly.
+- Package / application id: `io.github.mads256h.nfvid`.
+- Kotlin, Jetpack Compose with `androidx.tv:tv-material` for the UI (D-pad /
+  remote navigation, leanback launcher). See "Engineering principles".
+
+## Required features
+
+1. **Hardware decoding** — use the device's hardware (MediaCodec) decoders;
+   do not fall back to software decoding by default.
+2. **Audio passthrough** — bitstream compressed audio (AC-3, E-AC-3 incl.
+   Atmos/JOC, DTS, DTS-HD, TrueHD) to the AVR/TV over HDMI instead of decoding
+   to PCM, when the output device supports it.
+3. **Display refresh rate matching** — switch the display mode to match the
+   content frame rate (e.g. 23.976/24, 25, 50, 59.94/60 fps) during playback
+   (`Surface.setFrameRate` / display mode switching) and restore afterwards.
+4. **HDR** — HDR10, HDR10+, HLG and **Dolby Vision**; pass HDR metadata
+   through to the display and let the display switch into the right HDR mode.
+5. **HTTP streaming** — play media directly over plain `http://` (and https)
+   URLs, with seeking via range requests. Cleartext HTTP must be permitted.
+6. **HTTP directory browsing** — browse auto-generated HTTP directory
+   listings (nginx/Apache/lighttpd-style index pages), navigate into
+   subdirectories and play video files from them.
+7. **Traceability / diagnostics** — problems during playback must never go
+   unnoticed. Detect and log (logcat, with clear tags) anything that degrades
+   playback, including:
+   - dropped/skipped frames and A/V sync problems,
+   - decoder errors, decoder fallbacks, unsupported formats or a failed HDR /
+     Dolby Vision / passthrough setup (e.g. audio decoded to PCM instead of
+     bitstreamed),
+   - refresh-rate switch failures or a mode that doesn't match the content,
+   - network problems: HTTP errors, download throughput below the stream's
+     bitrate, rebuffering/stalls, retries.
+
+   **Issues must also be shown in the UI**: a non-intrusive on-screen
+   indicator/notification while playing when an issue occurs, plus a
+   viewable details/stats overlay (decoder in use, codec/HDR format, audio
+   output mode, display mode, dropped frames, buffer level, throughput).
+
+Keep the app simple: a directory/URL browser and a player. No library
+management, scraping, accounts, or other extra features unless asked.
+
+## Engineering principles
+
+- **Jetpack Compose** is the UI toolkit for the whole app (with
+  `androidx.tv:tv-material` for TV components). No XML layouts or View-based
+  UI, except where a platform/library component requires a View (e.g. the
+  video `SurfaceView`), wrapped via `AndroidView`.
+- **Prefer existing libraries** over writing our own, but only when they are
+  high quality: actively maintained, widely used, well tested, and
+  performant. If no library meets that bar, implement it ourselves. Justify
+  new dependencies, and keep the dependency set small.
+- **Playback uses AndroidX Media3 (ExoPlayer).** It provides MediaCodec
+  hardware decoding, audio passthrough, HDR / Dolby Vision, HTTP streaming
+  (`DefaultHttpDataSource` with range requests) and frame-rate hints, and its
+  `AnalyticsListener` reports dropped frames, decoder events, audio
+  underruns, bandwidth and load errors for the diagnostics requirements. Use
+  only the Media3 modules actually needed (e.g. `media3-exoplayer`,
+  `media3-ui-compose`); don't add extension decoders unless a format isn't
+  supported in hardware.
+- **Performance is a primary focus.** Keep the playback path lean (avoid
+  unnecessary copies, allocations and main-thread work), keep the UI
+  responsive on low-end TV hardware, avoid needless recompositions, and keep
+  startup and time-to-first-frame fast.
+
+## Development environment
+
+All development runs inside the Nix flake dev shell (`flake.nix`), which
+provides the Android SDK, JDK 21, Gradle, ktlint and Android Studio:
+
+```sh
+nix develop --command ./gradlew assembleDebug
+```
+
+- Never rely on host-installed SDK/JDK; add new tooling to the flake.
+- `compileSdk` / `buildToolsVersion` in `app/build.gradle.kts` must stay in
+  sync with `platformVersion` / `buildToolsVersion` in `flake.nix`, and the
+  TV API level with `tvPlatformVersion`.
+- The flake includes an Android TV (API 34, x86) emulator image for testing;
+  passthrough, HDR/Dolby Vision and refresh-rate switching need real
+  hardware to verify.

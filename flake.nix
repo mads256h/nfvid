@@ -56,6 +56,20 @@
           sdkRoot = "${androidSdk}/libexec/android-sdk";
 
           jdk = pkgs.jdk21;
+
+          # Gradle downloads a dynamically linked aapt2 from Maven that does not
+          # run on NixOS; point AGP at the one from the Nix-provided SDK instead.
+          aapt2 = "${sdkRoot}/build-tools/${buildToolsVersion}/aapt2";
+
+          # Android Studio runs Gradle through the tooling API, which ignores
+          # GRADLE_OPTS. Gradle also reads project properties from
+          # ORG_GRADLE_PROJECT_<name> variables in the daemon's environment, but
+          # this name contains dots, so it cannot be exported from the shell:
+          # set it with env(1) when starting Studio.
+          androidStudio = pkgs.writeShellScriptBin "android-studio" ''
+            exec env "ORG_GRADLE_PROJECT_android.aapt2FromMavenOverride=${aapt2}" \
+              ${pkgs.android-studio}/bin/android-studio "$@"
+          '';
         in
         {
           default = pkgs.mkShell {
@@ -65,16 +79,15 @@
               (pkgs.gradle.override { java = jdk; })
               pkgs.kotlin
               pkgs.ktlint
-              pkgs.android-studio
+              androidStudio
             ];
 
             ANDROID_HOME = sdkRoot;
             ANDROID_SDK_ROOT = sdkRoot;
             JAVA_HOME = jdk.home;
 
-            # Gradle downloads a dynamically linked aapt2 that does not run on
-            # NixOS; point it at the one from the Nix-provided SDK instead.
-            GRADLE_OPTS = "-Dorg.gradle.project.android.aapt2FromMavenOverride=${sdkRoot}/build-tools/${buildToolsVersion}/aapt2";
+            # Command-line Gradle builds (the Studio wrapper above covers the IDE).
+            GRADLE_OPTS = "-Dorg.gradle.project.android.aapt2FromMavenOverride=${aapt2}";
 
             shellHook = ''
               # Make Android Studio and Gradle agree on the SDK location.
