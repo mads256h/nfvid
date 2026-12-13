@@ -12,8 +12,11 @@
       forAllSystems = f: nixpkgs.lib.genAttrs systems (system: f system);
 
       # Keep these in sync with the Gradle build (compileSdk, buildToolsVersion).
-      platformVersion = "36";
-      buildToolsVersion = "36.0.0";
+      platformVersion = "37.2";
+      buildToolsVersion = "37.0.0";
+
+      # Android TV 14. Keep in sync with minSdk/targetSdk in app/build.gradle.kts.
+      tvPlatformVersion = "34";
 
       pkgsFor =
         system:
@@ -32,15 +35,19 @@
           pkgs = pkgsFor system;
 
           androidComposition = pkgs.androidenv.composeAndroidPackages {
-            platformVersions = [ platformVersion ];
+            platformVersions = [
+              platformVersion
+              tvPlatformVersion
+            ];
             buildToolsVersions = [
               buildToolsVersion
               "35.0.0"
             ];
             includeEmulator = true;
             includeSystemImages = true;
-            systemImageTypes = [ "google_apis" ];
-            abiVersions = [ "x86_64" ];
+            # Android TV emulator image (only published as x86 for API 34).
+            systemImageTypes = [ "android-tv" ];
+            abiVersions = [ "x86" ];
             includeSources = true;
             includeNDK = false;
           };
