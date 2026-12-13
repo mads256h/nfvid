@@ -63,6 +63,21 @@ class DirectoryRepository(private val client: OkHttpClient) {
         return listing
     }
 
+    /** Size and modification time of the file at [url]; null if the server does not say. */
+    suspend fun fileInfo(url: HttpUrl): FileInfo? = try {
+        client.newCall(Request.Builder().url(url).head().build()).executeAsync().use { response ->
+            if (!response.isSuccessful) {
+                Log.w(TAG, "HEAD $url: HTTP ${response.code}")
+                null
+            } else {
+                FileInfo(response.header("Content-Length")?.toLongOrNull(), response.headers.getInstant("Last-Modified"))
+            }
+        }
+    } catch (e: IOException) {
+        Log.w(TAG, "HEAD $url failed: ${describe(e)}")
+        null
+    }
+
     private fun describe(e: IOException): String = when (e) {
         is UnknownHostException -> "Unknown host: ${e.message}"
         is ConnectException -> "Could not connect: ${e.message}"

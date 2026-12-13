@@ -92,6 +92,7 @@ fun LibraryGrid(
     onOpenMovie: (LibraryFolder) -> Unit,
     onOpenSeries: (LibraryFolder) -> Unit,
     onOpenCollection: (LibraryEntry.Group) -> Unit,
+    onOpenInfo: (InfoTarget) -> Unit,
     onOpenFolder: (HttpUrl) -> Unit,
     onBrowseFiles: (() -> Unit)?,
 ) {
@@ -205,7 +206,7 @@ fun LibraryGrid(
             }
         }
     }
-    menu?.let { EntryMenu(it, repository, history, states, onDismiss = { menu = null }) }
+    menu?.let { EntryMenu(it, repository, history, states, onOpenInfo, onDismiss = { menu = null }) }
 }
 
 /**
@@ -488,6 +489,7 @@ private fun EntryMenu(
     repository: LibraryRepository,
     history: WatchHistory,
     states: Map<String, WatchState>,
+    onOpenInfo: (InfoTarget) -> Unit,
     onDismiss: () -> Unit,
 ) {
     suspend fun videos(folder: LibraryFolder) = (repository.cached(folder) ?: repository.load(folder)).listing.videos
@@ -502,6 +504,7 @@ private fun EntryMenu(
                 canClearResume = false,
                 videos = { entry.folders.flatMap { videos(it) }.map { it.url } },
                 onDismiss = onDismiss,
+                onInfo = { onOpenInfo(InfoTarget.Collection(entry)) },
             )
         }
         is LibraryEntry.Single -> {
@@ -515,6 +518,7 @@ private fun EntryMenu(
                     canClearResume = false,
                     videos = { Season.of(item.listing).flatMap { repository.videos(it) }.map { it.url } },
                     onDismiss = onDismiss,
+                    onInfo = { onOpenInfo(InfoTarget.Series(entry.folder)) },
                 )
             } else {
                 val state = WatchProgress.movie(item?.listing?.videos.orEmpty(), states)
@@ -526,6 +530,7 @@ private fun EntryMenu(
                     canClearResume = state?.resumeFraction != null,
                     videos = { videos(entry.folder).map { it.url } },
                     onDismiss = onDismiss,
+                    onInfo = { onOpenInfo(InfoTarget.Movie(entry.folder)) },
                 )
             }
         }

@@ -162,7 +162,7 @@ internal fun rememberSeriesProgress(
 
 /**
  * Long-press menu for something with [videos] (loaded when an option is
- * chosen): [extra] options first, then mark as watched, mark as unwatched
+ * chosen): "Info" (with [onInfo]), [extra] options, then mark as watched, mark as unwatched
  * (which also forgets resume positions) and clear the resume position.
  */
 @Composable
@@ -175,6 +175,7 @@ internal fun WatchMenu(
     videos: suspend () -> List<HttpUrl>,
     onDismiss: () -> Unit,
     extra: List<Pair<String, () -> Unit>> = emptyList(),
+    onInfo: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     fun withVideos(action: (List<HttpUrl>) -> Unit): () -> Unit = {
@@ -190,6 +191,14 @@ internal fun WatchMenu(
     OptionsDialog(
         title = title,
         options = buildList {
+            if (onInfo != null) {
+                add(
+                    "Info" to {
+                        onDismiss()
+                        onInfo()
+                    },
+                )
+            }
             addAll(extra)
             if (canMarkWatched) add("Mark as watched" to withVideos { history.setWatched(it, true) })
             if (canMarkUnwatched) add("Mark as unwatched" to withVideos { history.setWatched(it, false) })

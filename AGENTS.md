@@ -95,7 +95,8 @@ Package `io.github.mads256h.nfvid`:
 - `library/` — movie / series folders: `LibraryFolder` (title, year and ids
   from folder names like "Fight Club (1999) {tmdb=550}"; a listing whose
   subfolders mostly carry such tags is a library), `NfoParser` (Kodi
-  `<movie>` / `<tvshow>` / `<episodedetails>`), `Artwork` (poster / fanart
+  `<movie>` / `<tvshow>` / `<episodedetails>`, including all ratings, writers,
+  cast and the stream details: video, every audio track, subtitle languages), `Artwork` (poster / fanart
   files), `MetadataSource` (`NfoMetadataSource`; another source such as TMDB
   can be added and is merged with `Metadata.fillFrom`) and
   `LibraryRepository` (in-memory cache, logs under tag `nfvid.Library`).
@@ -134,6 +135,10 @@ Package `io.github.mads256h.nfvid`:
   stills and has the long-press menu (mark watched / unwatched, clear the
   resume position); `PlayerScreen` resumes unless started with `fromStart`
   and saves progress every 10 s, on pause and on leaving.
+  `InfoScreen` (the menu's "Info") shows everything known about a movie,
+  series, season, episode or collection: the sections come from
+  `InfoSections` (plain functions, unit tested); file size and date from a
+  HEAD request (`DirectoryRepository.fileInfo`).
 
 Gotchas:
 

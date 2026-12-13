@@ -67,6 +67,7 @@ fun SeriesScreen(
     repository: LibraryRepository,
     history: WatchHistory,
     onOpenSeason: (Season) -> Unit,
+    onOpenInfo: (InfoTarget) -> Unit,
     onBrowseFiles: () -> Unit,
 ) {
     var reloads by remember { mutableIntStateOf(0) }
@@ -173,6 +174,7 @@ fun SeriesScreen(
             canClearResume = false,
             videos = { repository.videos(season).map { it.url } },
             onDismiss = { menu = null },
+            onInfo = { onOpenInfo(InfoTarget.SeasonOf(folder, season)) },
         )
     }
 }
@@ -188,6 +190,7 @@ fun SeasonScreen(
     repository: LibraryRepository,
     history: WatchHistory,
     onPlay: (episode: Episode, title: String, fromStart: Boolean) -> Unit,
+    onOpenInfo: (InfoTarget) -> Unit,
     onBrowseFiles: () -> Unit,
 ) {
     val seriesItem = rememberLibraryItem(series, repository)
@@ -288,6 +291,7 @@ fun SeasonScreen(
             canClearResume = watch?.resumeFraction != null,
             videos = { listOf(episode.video.url) },
             onDismiss = { menu = null },
+            onInfo = { onOpenInfo(InfoTarget.EpisodeOf(series, episode)) },
             extra = if (watch?.resumeFraction != null) {
                 listOf(
                     "Play from start" to {
@@ -330,7 +334,7 @@ private fun EpisodeDetails(episode: Episode, modifier: Modifier = Modifier) {
 
 /** An episode still (16:9), or an empty frame without one. */
 @Composable
-private fun Still(url: HttpUrl?, modifier: Modifier = Modifier) {
+internal fun Still(url: HttpUrl?, modifier: Modifier = Modifier) {
     Box(
         modifier
             .aspectRatio(16f / 9f)
@@ -389,7 +393,7 @@ private fun seasonCount(seasons: List<Season>): String? {
  * [cached]. Null while loading; a failure is kept as a [Result].
  */
 @Composable
-private fun <K, T : Any> rememberLoad(key: K, reloads: Int, cached: () -> T?, load: suspend () -> T): Result<T>? {
+internal fun <K, T : Any> rememberLoad(key: K, reloads: Int, cached: () -> T?, load: suspend () -> T): Result<T>? {
     val state = remember(key) { mutableStateOf(cached()?.let { Result.success(it) }) }
     LaunchedEffect(key, reloads) {
         if (state.value?.isSuccess != true) {

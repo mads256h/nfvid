@@ -1,8 +1,12 @@
 package io.github.mads256h.nfvid.browse
 
+import java.time.Instant
 import okhttp3.HttpUrl
 
 data class DirectoryEntry(val name: String, val url: HttpUrl)
+
+/** Size and last change of a file on the server (from a HEAD request). */
+data class FileInfo(val size: Long?, val modified: Instant?)
 
 /** The contents of one HTTP directory. Folders and videos are in natural order. */
 data class DirectoryListing(

@@ -82,6 +82,47 @@ class LibraryTest {
     }
 
     @Test
+    fun nfoDetails() {
+        val movie = NfoParser.parse(
+            """
+            <movie>
+              <title>Fight Club</title>
+              <ratings>
+                <rating name="themoviedb" max="10"><value>8.438</value><votes>33568</votes></rating>
+                <rating name="imdb" max="10" default="true"><value>8.8</value><votes>2689444</votes></rating>
+              </ratings>
+              <country>United States</country>
+              <credits>Jim Uhls</credits>
+              <fileinfo><streamdetails>
+                <video><codec>hevc</codec><width>3840</width><height>2160</height><aspect>1.7777778</aspect>
+                  <framerate>23,976</framerate><bitrate>66102690</bitrate><hdrtype>hdr10</hdrtype></video>
+                <audio><codec>DTS-HD MA</codec><channels>6</channels><language>eng</language><bitrate>1779107</bitrate></audio>
+                <audio><codec>flac</codec><channels>2</channels></audio>
+                <subtitle><language>eng</language></subtitle>
+                <subtitle><language>ara</language></subtitle>
+              </streamdetails></fileinfo>
+              <actor><name>Edward Norton</name><role>Narrator</role></actor>
+              <actor><name>Brad Pitt</name></actor>
+            </movie>
+            """.trimIndent(),
+        )!!
+        // The default rating first.
+        assertEquals(listOf("imdb", "themoviedb"), movie.ratings.map { it.source })
+        assertEquals(Rating("imdb", 8.8, 10.0, 2689444), movie.ratings[0])
+        assertEquals(listOf("United States"), movie.countries)
+        assertEquals(listOf("Jim Uhls"), movie.writers)
+        assertEquals(listOf(CastMember("Edward Norton", "Narrator"), CastMember("Brad Pitt", null)), movie.cast)
+        val streams = movie.streams!!
+        assertEquals(23.976, streams.video!!.frameRate!!, 0.0001)
+        assertEquals(3840, streams.video.width)
+        assertEquals("hdr10", streams.video.hdrType)
+        assertEquals(AudioStream("DTS-HD MA", 6, "eng", 1779107), streams.audio[0])
+        assertEquals(AudioStream("flac", 2, null, null), streams.audio[1])
+        assertEquals(listOf("eng", "ara"), streams.subtitles)
+        assertEquals("4K HDR10", movie.videoFormat)
+    }
+
+    @Test
     fun seriesAndEpisodeNfo() {
         val show = NfoParser.parse(
             "<tvshow><title>Breaking Bad</title><rating>9.5</rating><premiered>2008-01-20</premiered>" +

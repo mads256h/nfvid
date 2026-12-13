@@ -62,6 +62,7 @@ fun BrowseScreen(
     onOpenMovie: (LibraryFolder) -> Unit,
     onOpenSeries: (LibraryFolder) -> Unit,
     onOpenCollection: (LibraryEntry.Group) -> Unit,
+    onOpenInfo: (InfoTarget) -> Unit,
     onBrowseFiles: () -> Unit,
 ) {
     var reloads by remember { mutableIntStateOf(0) }
@@ -88,6 +89,7 @@ fun BrowseScreen(
             onOpenMovie = onOpenMovie,
             onOpenSeries = onOpenSeries,
             onOpenCollection = onOpenCollection,
+            onOpenInfo = onOpenInfo,
             onOpenFolder = onOpenFolder,
             onBrowseFiles = onBrowseFiles,
         )
