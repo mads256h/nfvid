@@ -36,7 +36,7 @@ import io.github.mads256h.nfvid.player.Severity
 import kotlinx.coroutines.delay
 
 private const val ISSUE_TOAST_MS = 6_000L
-private val PanelBackground = Color(0xD9000000)
+internal val PanelBackground = Color(0xD9000000)
 private val WarningColor = Color(0xFFFFB74D)
 private val ErrorColor = Color(0xFFFF6E6E)
 
@@ -137,6 +137,7 @@ private fun statsLines(d: PlaybackDiagnostics, s: PlaybackSample, display: Displ
         "Video decoder" to (d.videoDecoder ?: "–"),
         "Frame rate" to frameRate(d, s),
         "Audio" to (d.audioFormat?.let(MediaDescriptions::audio) ?: "–"),
+        "Subtitles" to (d.subtitleTrack ?: "off"),
         "Audio output" to (
             d.audioOutput?.let {
                 val how = if (it.passthrough) "passthrough" else "decoded by ${d.audioDecoder ?: "?"}"

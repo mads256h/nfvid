@@ -4,11 +4,13 @@ import androidx.media3.common.C
 import androidx.media3.common.ColorInfo
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
+import io.github.mads256h.nfvid.data.Languages
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 class MediaDescriptionsTest {
     @Test
@@ -67,5 +69,39 @@ class MediaDescriptionsTest {
     fun encodings() {
         assertEquals("TrueHD", MediaDescriptions.encoding(C.ENCODING_DOLBY_TRUEHD))
         assertEquals("PCM 16-bit", MediaDescriptions.encoding(C.ENCODING_PCM_16BIT))
+    }
+
+    @Test
+    fun trackLabels() {
+        // No languages here: Format normalizes them with android.text.TextUtils,
+        // which plain unit tests lack (see languageNames).
+        val audio = Format.Builder()
+            .setSampleMimeType(MimeTypes.AUDIO_DTS_HD)
+            .setChannelCount(6)
+            .setRoleFlags(C.ROLE_FLAG_COMMENTARY)
+            .setLabel("Director's commentary")
+            .build()
+        assertEquals(
+            "Unknown language · DTS-HD 5.1 · Commentary · Director's commentary",
+            MediaDescriptions.trackLabel(audio, C.TRACK_TYPE_AUDIO),
+        )
+        // Subtitles converted during extraction keep their original format in codecs.
+        val pgs = Format.Builder()
+            .setSampleMimeType(MimeTypes.APPLICATION_MEDIA3_CUES)
+            .setCodecs(MimeTypes.APPLICATION_PGS)
+            .setSelectionFlags(C.SELECTION_FLAG_FORCED)
+            .build()
+        assertEquals("Unknown language · PGS · Forced", MediaDescriptions.trackLabel(pgs, C.TRACK_TYPE_TEXT))
+        val unknown = Format.Builder().setSampleMimeType(MimeTypes.APPLICATION_SUBRIP).build()
+        assertEquals("Unknown language · SRT", MediaDescriptions.trackLabel(unknown, C.TRACK_TYPE_TEXT))
+    }
+
+    @Test
+    fun languageNames() {
+        Locale.setDefault(Locale.ENGLISH) // names follow the device language
+        assertEquals("English", Languages.name("en"))
+        assertEquals("Danish", Languages.name("da"))
+        assertEquals("xx", Languages.name("xx"))
+        assertTrue(Languages.all.any { it.code == "en" && it.name == "English" })
     }
 }

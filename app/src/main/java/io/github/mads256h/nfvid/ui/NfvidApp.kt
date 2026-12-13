@@ -6,6 +6,7 @@ import androidx.compose.runtime.remember
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
 import io.github.mads256h.nfvid.AppContainer
+import io.github.mads256h.nfvid.data.LanguageKind
 import io.github.mads256h.nfvid.data.MediaSource
 import okhttp3.HttpUrl
 
@@ -13,6 +14,9 @@ private data object SourcesKey
 private data object AddSourceKey
 private data class BrowseKey(val source: MediaSource, val url: HttpUrl)
 private data class PlayerKey(val url: HttpUrl, val title: String)
+private data object SettingsKey
+private data class LanguagesKey(val kind: LanguageKind)
+private data class LanguagePickerKey(val kind: LanguageKind)
 
 @Composable
 fun NfvidApp(container: AppContainer, onExit: () -> Unit) {
@@ -32,6 +36,7 @@ fun NfvidApp(container: AppContainer, onExit: () -> Unit) {
                     repository = container.sources,
                     onOpen = { backStack.add(BrowseKey(it, it.url)) },
                     onAdd = { backStack.add(AddSourceKey) },
+                    onSettings = { backStack.add(SettingsKey) },
                 )
             }
             entry<AddSourceKey> {
@@ -48,6 +53,15 @@ fun NfvidApp(container: AppContainer, onExit: () -> Unit) {
             }
             entry<PlayerKey> { key ->
                 PlayerScreen(key.url, key.title, container.httpClient, container.playerSettings, onExit = ::pop)
+            }
+            entry<SettingsKey> {
+                SettingsScreen(container.playerSettings, onOpenLanguages = { backStack.add(LanguagesKey(it)) })
+            }
+            entry<LanguagesKey> { key ->
+                LanguagesScreen(key.kind, container.playerSettings, onAdd = { backStack.add(LanguagePickerKey(key.kind)) })
+            }
+            entry<LanguagePickerKey> { key ->
+                LanguagePickerScreen(key.kind, container.playerSettings, onDone = ::pop)
             }
         },
     )

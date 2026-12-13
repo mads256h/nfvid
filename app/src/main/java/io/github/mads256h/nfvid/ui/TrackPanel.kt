@@ -1,0 +1,204 @@
+package io.github.mads256h.nfvid.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.annotation.OptIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.C
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.text.CueGroup
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.ui.SubtitleView
+import androidx.tv.material3.ListItem
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import io.github.mads256h.nfvid.player.MediaDescriptions
+
+/**
+ * Audio and subtitle tracks of the current video. Choosing one overrides the
+ * language preferences for this video only. Back closes the panel.
+ *
+ * @param onSelect called before a selection changes, which makes the player
+ *   rebuffer.
+ */
+@OptIn(UnstableApi::class)
+@Composable
+fun TrackPanel(player: Player, onSelect: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+    val tracks by rememberTracks(player)
+    // Back as a key too: with focus inside the panel, Compose otherwise uses the
+    // first Back press to clear focus, and only the second reaches BackHandler.
+    BackHandler(onBack = onDismiss)
+
+    val audio = tracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
+    val subtitles = tracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
+    val subtitlesOff = subtitles.none { it.isSelected }
+    // Focus starts on the playing audio track, or on "Off" for a video without audio.
+    val initial = remember { FocusRequester() }
+    val initialAudio = audio.indexOfFirst { it.isSelected }
+    InitialFocus(initial)
+
+    fun select(group: Tracks.Group, index: Int) {
+        onSelect()
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(group.type, false)
+            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, index))
+            .build()
+    }
+
+    LazyColumn(
+        modifier
+            .onPreviewKeyEvent {
+                if (it.key != Key.Back) return@onPreviewKeyEvent false
+                if (it.type == KeyEventType.KeyUp) onDismiss()
+                true
+            }
+            .width(720.dp)
+            .fillMaxHeight()
+            .background(PanelBackground, RoundedCornerShape(8.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        item { Header("Audio") }
+        audio.forEachIndexed { groupIndex, group ->
+            for (i in 0 until group.length) {
+                item {
+                    TrackItem(
+                        label = MediaDescriptions.trackLabel(group.getTrackFormat(i), C.TRACK_TYPE_AUDIO),
+                        selected = group.isTrackSelected(i),
+                        supported = group.isTrackSupported(i),
+                        onClick = { select(group, i) },
+                        modifier = if (groupIndex == initialAudio && i == 0) Modifier.focusRequester(initial) else Modifier,
+                    )
+                }
+            }
+        }
+        item { Header("Subtitles") }
+        item {
+            TrackItem(
+                label = "Off",
+                selected = subtitlesOff,
+                supported = true,
+                onClick = {
+                    onSelect()
+                    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                        .build()
+                },
+                modifier = if (initialAudio < 0) Modifier.focusRequester(initial) else Modifier,
+            )
+        }
+        subtitles.forEach { group ->
+            for (i in 0 until group.length) {
+                item {
+                    TrackItem(
+                        label = MediaDescriptions.trackLabel(group.getTrackFormat(i), C.TRACK_TYPE_TEXT),
+                        selected = group.isTrackSelected(i),
+                        supported = group.isTrackSupported(i),
+                        onClick = { select(group, i) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Header(text: String) {
+    Text(
+        text,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold,
+        color = Color.White,
+        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp),
+    )
+}
+
+@Composable
+private fun TrackItem(label: String, selected: Boolean, supported: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    ListItem(
+        selected = selected,
+        enabled = supported,
+        onClick = onClick,
+        headlineContent = {
+            Text(
+                if (supported) label else "$label (not supported)",
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        leadingContent = { Text(if (selected) "✓" else " ") },
+        modifier = modifier,
+    )
+}
+
+@Composable
+private fun rememberTracks(player: Player): State<Tracks> {
+    val tracks = remember(player) { mutableStateOf(player.currentTracks) }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onTracksChanged(value: Tracks) {
+                tracks.value = value
+            }
+        }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener) }
+    }
+    return tracks
+}
+
+/**
+ * The current subtitles, drawn by Media3's [SubtitleView] (text and bitmap
+ * cues such as PGS) in the user's system caption style.
+ */
+@OptIn(UnstableApi::class)
+@Composable
+fun Subtitles(player: Player, modifier: Modifier = Modifier) {
+    var cues by remember(player) { mutableStateOf(player.currentCues.cues) }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onCues(cueGroup: CueGroup) {
+                cues = cueGroup.cues
+            }
+        }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener) }
+    }
+    AndroidView(
+        factory = { context ->
+            SubtitleView(context).apply {
+                setUserDefaultStyle()
+                setUserDefaultTextSize()
+            }
+        },
+        update = { it.setCues(cues) },
+        modifier = modifier,
+    )
+}

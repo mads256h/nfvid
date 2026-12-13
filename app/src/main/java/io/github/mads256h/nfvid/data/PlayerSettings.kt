@@ -4,23 +4,63 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
-/** Player options the user can change, persisted in DataStore. */
+/** Which track type a language list is for. */
+enum class LanguageKind { Audio, Subtitles }
+
+/**
+ * The player options the user can change.
+ *
+ * @property tunneling Tunneled playback: the hardware decoder hands frames
+ *   straight to the TV's video pipeline instead of through Android's
+ *   compositor.
+ * @property audioLanguages Preferred audio languages, most preferred first
+ *   (ISO 639-1 codes, e.g. "en"). Empty: the file's default track.
+ * @property subtitleLanguages Preferred subtitle languages, most preferred
+ *   first. Empty: no subtitles, except forced ones in the audio language.
+ */
+data class PlayerPreferences(
+    val tunneling: Boolean = false,
+    val audioLanguages: List<String> = emptyList(),
+    val subtitleLanguages: List<String> = emptyList(),
+) {
+    fun languages(kind: LanguageKind) = when (kind) {
+        LanguageKind.Audio -> audioLanguages
+        LanguageKind.Subtitles -> subtitleLanguages
+    }
+}
+
+/** Persists [PlayerPreferences] in DataStore. */
 class PlayerSettings(private val store: DataStore<Preferences>) {
-    /**
-     * Tunneled playback: the hardware decoder hands frames straight to the
-     * TV's video pipeline instead of through Android's compositor. Off by
-     * default; toggled from the player's stats panel.
-     */
-    val tunneling: Flow<Boolean> = store.data.map { it[TUNNELING] ?: false }
+    val preferences: Flow<PlayerPreferences> = store.data.map { prefs ->
+        PlayerPreferences(
+            tunneling = prefs[TUNNELING] ?: false,
+            audioLanguages = decode(prefs[AUDIO_LANGUAGES]),
+            subtitleLanguages = decode(prefs[SUBTITLE_LANGUAGES]),
+        )
+    }
 
     suspend fun setTunneling(enabled: Boolean) {
         store.edit { it[TUNNELING] = enabled }
     }
 
+    suspend fun setLanguages(kind: LanguageKind, languages: List<String>) {
+        store.edit { it[key(kind)] = languages.joinToString(",") }
+    }
+
     private companion object {
         val TUNNELING = booleanPreferencesKey("tunneling")
+        val AUDIO_LANGUAGES = stringPreferencesKey("audio_languages")
+        val SUBTITLE_LANGUAGES = stringPreferencesKey("subtitle_languages")
+
+        fun key(kind: LanguageKind) = when (kind) {
+            LanguageKind.Audio -> AUDIO_LANGUAGES
+            LanguageKind.Subtitles -> SUBTITLE_LANGUAGES
+        }
+
+        fun decode(value: String?): List<String> = value.orEmpty().split(',').filter { it.isNotBlank() }
     }
 }

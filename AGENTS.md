@@ -80,8 +80,9 @@ Package `io.github.mads256h.nfvid`:
   single shared `OkHttpClient` (use it for streaming too, so connections are
   reused).
 - `data/` — media sources (`MediaSource`, `parseSourceUrl`), persisted with
-  DataStore by `SourceRepository`; player options (tunneled playback) in
-  `PlayerSettings`, in the same DataStore.
+  DataStore by `SourceRepository`; player options (tunneled playback, prioritized
+  audio / subtitle languages) in `PlayerSettings`, in the same DataStore;
+  language names come from `Languages` (ISO 639-1, device locale).
 - `browse/` — HTTP directory listings: `DirectoryParser` (Jsoup; server
   agnostic, keeps only direct-child links), `DirectoryRepository` (fetch,
   in-memory cache, logging under tag `nfvid.Browse`).
@@ -97,6 +98,10 @@ Package `io.github.mads256h.nfvid`:
   `PlayerScreen` renders through a `SurfaceView` (needed for HDR / Dolby
   Vision) via Media3 `ContentFrame`; `PlayerDiagnosticsUi` has the issue
   alert (errors stay on screen) and the stats panel (Down / Info / Menu).
+  `TrackPanel` (Up) picks the audio / subtitle track for the current video
+  (overriding the language preferences); `Subtitles` draws cues with
+  Media3's `SubtitleView`. `SettingsScreen` edits the language lists and
+  tunneling.
 
 Gotchas:
 

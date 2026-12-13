@@ -5,6 +5,7 @@ import androidx.media3.common.C
 import androidx.media3.common.Format
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
+import io.github.mads256h.nfvid.data.Languages
 import java.util.Locale
 
 /** Human-readable descriptions of formats and encodings for the stats panel and logs. */
@@ -45,6 +46,13 @@ object MediaDescriptions {
         MimeTypes.AUDIO_VORBIS -> "Vorbis"
         MimeTypes.AUDIO_MPEG -> "MP3"
         MimeTypes.AUDIO_RAW -> "PCM"
+        MimeTypes.APPLICATION_PGS -> "PGS"
+        MimeTypes.APPLICATION_VOBSUB -> "VobSub"
+        MimeTypes.APPLICATION_DVBSUBS -> "DVB"
+        MimeTypes.APPLICATION_SUBRIP -> "SRT"
+        MimeTypes.TEXT_SSA -> "SSA"
+        MimeTypes.TEXT_VTT -> "WebVTT"
+        MimeTypes.APPLICATION_TTML -> "TTML"
         null -> "unknown"
         else -> mimeType
     }
@@ -112,5 +120,35 @@ object MediaDescriptions {
         header("Content-Range")?.substringAfterLast('/', "")?.trim()?.toLongOrNull()?.let { return it }
         if (requestPosition == 0L) return header("Content-Length")?.trim()?.toLongOrNull()
         return null
+    }
+
+    /**
+     * A track for the player's track menu, e.g. "English · DTS-HD 5.1 · Commentary"
+     * or "Danish · PGS · Forced".
+     */
+    fun trackLabel(format: Format, trackType: Int): String {
+        val parts = mutableListOf(format.language?.let(Languages::name) ?: "Unknown language")
+        when (trackType) {
+            C.TRACK_TYPE_AUDIO -> parts += codecName(format.sampleMimeType) +
+                (channelLayout(format.channelCount)?.let { " $it" } ?: "")
+            // Subtitles are converted while extracting; codecs keeps the original format.
+            C.TRACK_TYPE_TEXT -> parts += codecName(
+                if (format.sampleMimeType == MimeTypes.APPLICATION_MEDIA3_CUES) format.codecs else format.sampleMimeType,
+            )
+        }
+        if (format.selectionFlags and C.SELECTION_FLAG_FORCED != 0) parts += "Forced"
+        if (format.roleFlags and C.ROLE_FLAG_DESCRIBES_MUSIC_AND_SOUND != 0) parts += "SDH"
+        if (format.roleFlags and C.ROLE_FLAG_COMMENTARY != 0) parts += "Commentary"
+        format.labels.firstOrNull()?.value?.takeIf { it !in parts }?.let { parts += it }
+        return parts.joinToString(" · ")
+    }
+
+    private fun channelLayout(channels: Int): String? = when (channels) {
+        Format.NO_VALUE, 0 -> null
+        1 -> "mono"
+        2 -> "stereo"
+        6 -> "5.1"
+        8 -> "7.1"
+        else -> "$channels ch"
     }
 }

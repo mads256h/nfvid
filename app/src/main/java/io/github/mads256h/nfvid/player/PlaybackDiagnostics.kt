@@ -86,6 +86,10 @@ class PlaybackDiagnostics(
     var videoSize by mutableStateOf(VideoSize.UNKNOWN)
         private set
 
+    /** The selected subtitle track (see [MediaDescriptions.trackLabel]), or null when off. */
+    var subtitleTrack by mutableStateOf<String?>(null)
+        private set
+
     /** Whether the user asked for tunneled playback (the setting). */
     var tunnelingRequested by mutableStateOf(false)
         private set
@@ -111,7 +115,7 @@ class PlaybackDiagnostics(
         }
         val apply = requested && !tunnelingFroze
         // Changing it mid-playback re-creates the renderers and empties the buffer.
-        if (apply != tunnelingApplied && player.mediaItemCount > 0) restarted("Tunneling change")
+        if (apply != tunnelingApplied && player.mediaItemCount > 0) expectRebuffer("Tunneling change")
         tunnelingApplied = apply
         return apply
     }
@@ -248,7 +252,11 @@ class PlaybackDiagnostics(
         }
     }
 
-    private fun restarted(reason: String) {
+    /**
+     * Playback is about to rebuffer on purpose (a seek, a tunneling or track
+     * change): not a stall, and the network gets time to refill the buffer.
+     */
+    fun expectRebuffer(reason: String) {
         val now = SystemClock.elapsedRealtime()
         restartReason = reason
         seekStartedAt = now
@@ -308,7 +316,7 @@ class PlaybackDiagnostics(
         reason: Int,
     ) {
         if (reason == Player.DISCONTINUITY_REASON_SEEK) {
-            restarted("Seek")
+            expectRebuffer("Seek")
         }
     }
 
@@ -355,6 +363,14 @@ class PlaybackDiagnostics(
      * e.g. audio over a black screen. Report it.
      */
     override fun onTracksChanged(eventTime: AnalyticsListener.EventTime, tracks: Tracks) {
+        val subtitles = tracks.groups.firstOrNull { it.type == C.TRACK_TYPE_TEXT && it.isSelected }?.let { group ->
+            (0 until group.length).firstOrNull(group::isTrackSelected)
+                ?.let { MediaDescriptions.trackLabel(group.getTrackFormat(it), C.TRACK_TYPE_TEXT) }
+        }
+        if (subtitles != subtitleTrack) {
+            subtitleTrack = subtitles
+            Log.i(TAG, "Subtitles: ${subtitles ?: "off"}")
+        }
         for (type in listOf(C.TRACK_TYPE_VIDEO, C.TRACK_TYPE_AUDIO)) {
             val groups = tracks.groups.filter { it.type == type }
             if (groups.isEmpty() || groups.any { it.isSelected }) continue

@@ -48,6 +48,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
@@ -76,10 +77,10 @@ private const val CONTROLS_TIMEOUT_MS = 4_000L
  * Full-screen playback of one video.
  *
  * Remote: OK / play-pause toggles playback, left / rewind seeks back 10 s,
- * right / fast-forward seeks forward 30 s, up shows the controls, down /
- * info / menu toggles the stats panel (where OK toggles tunneled playback),
- * Back closes the player. The player
- * closes by itself at the end.
+ * right / fast-forward seeks forward 30 s, up opens the audio / subtitle
+ * track panel, down / info / menu toggles the stats panel (where OK toggles
+ * tunneled playback), Back closes the player. The player closes by itself at
+ * the end.
  */
 @OptIn(UnstableApi::class)
 @Composable
@@ -98,17 +99,25 @@ fun PlayerScreen(
         PlaybackDiagnostics(player, view.display, transfers).also(player::addAnalyticsListener)
     }
 
+    // The settings choose the tracks and tunneling. Start only once they are
+    // known, so playback does not start with the wrong tracks or mode.
     // Tunneling can change during playback (from the stats panel): the player
-    // then re-creates its renderers. Start only once the setting is known, so
-    // playback does not start in the wrong mode.
+    // then re-creates its renderers. Choices made in the track panel are
+    // overrides, which these parameters keep.
     val scope = rememberCoroutineScope()
-    val tunneling by settings.tunneling.collectAsState(initial = null)
-    LaunchedEffect(tunneling, diagnostics.tunnelingFroze) {
+    val prefs by settings.preferences.collectAsState(initial = null)
+    LaunchedEffect(prefs, diagnostics.tunnelingFroze) {
+        val current = prefs ?: return@LaunchedEffect
         // Off for this video if tunneled playback froze (see PlaybackDiagnostics).
-        val enabled = diagnostics.updateTunneling(tunneling ?: return@LaunchedEffect)
+        val tunneling = diagnostics.updateTunneling(current.tunneling)
         player.trackSelectionParameters = (player.trackSelectionParameters as DefaultTrackSelector.Parameters)
             .buildUpon()
-            .setTunnelingEnabled(enabled)
+            .setTunnelingEnabled(tunneling)
+            .setPreferredAudioLanguages(*current.audioLanguages.toTypedArray())
+            .setPreferredTextLanguages(*current.subtitleLanguages.toTypedArray())
+            // Subtitles only in a preferred language (or forced ones), even if
+            // the file marks another track as default.
+            .setIgnoredTextSelectionFlags(C.SELECTION_FLAG_DEFAULT)
             .build()
         if (player.mediaItemCount == 0) {
             player.setMediaItem(MediaItem.fromUri(url.toString()))
@@ -136,6 +145,7 @@ fun PlayerScreen(
 
     var controlsVisible by remember { mutableStateOf(true) }
     var statsVisible by remember { mutableStateOf(false) }
+    var tracksVisible by remember { mutableStateOf(false) }
     var interactions by remember { mutableIntStateOf(0) }
     LaunchedEffect(controlsVisible, state.isPlaying, interactions) {
         if (controlsVisible && state.isPlaying) {
@@ -150,6 +160,19 @@ fun PlayerScreen(
 
     val focus = remember { FocusRequester() }
     InitialFocus(focus)
+    // The track panel takes focus while open; take it back when it closes.
+    var hadTracksOpen by remember { mutableStateOf(false) }
+    LaunchedEffect(tracksVisible) {
+        if (tracksVisible) {
+            hadTracksOpen = true
+        } else if (hadTracksOpen) {
+            try {
+                focus.requestFocus()
+            } catch (_: IllegalStateException) {
+                // Not attached any more: the screen is closing.
+            }
+        }
+    }
 
     Box(
         Modifier
@@ -158,14 +181,15 @@ fun PlayerScreen(
             .focusRequester(focus)
             .focusable()
             .onKeyEvent { event ->
-                if (event.type != KeyEventType.KeyDown) return@onKeyEvent false
+                // The track panel handles its own keys (focus moves, Back closes it).
+                if (tracksVisible || event.type != KeyEventType.KeyDown) return@onKeyEvent false
                 when (event.key) {
                     Key.DirectionDown, Key.Info, Key.Menu -> {
                         statsVisible = !statsVisible
                         return@onKeyEvent true
                     }
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> if (statsVisible) {
-                        val enabled = tunneling ?: return@onKeyEvent true
+                        val enabled = prefs?.tunneling ?: return@onKeyEvent true
                         scope.launch { settings.setTunneling(!enabled) }
                         return@onKeyEvent true
                     }
@@ -178,7 +202,10 @@ fun PlayerScreen(
                     Key.MediaPause -> player.pause()
                     Key.DirectionLeft, Key.MediaRewind -> player.seekBack()
                     Key.DirectionRight, Key.MediaFastForward -> player.seekForward()
-                    Key.DirectionUp -> Unit
+                    Key.DirectionUp -> {
+                        tracksVisible = true
+                        return@onKeyEvent true
+                    }
                     else -> return@onKeyEvent false
                 }
                 showControls()
@@ -191,6 +218,8 @@ fun PlayerScreen(
             surfaceType = SURFACE_TYPE_SURFACE_VIEW,
             contentScale = ContentScale.Fit,
         )
+
+        Subtitles(player, Modifier.fillMaxSize())
 
         if (state.isBuffering && error == null) {
             Text(
@@ -217,6 +246,15 @@ fun PlayerScreen(
             StatsPanel(diagnostics, view.display, safe.align(Alignment.TopStart))
         } else {
             IssueToast(diagnostics, safe.align(Alignment.TopEnd))
+        }
+
+        if (tracksVisible) {
+            TrackPanel(
+                player,
+                onSelect = { diagnostics.expectRebuffer("Track change") },
+                onDismiss = { tracksVisible = false },
+                modifier = safe.align(Alignment.TopEnd),
+            )
         }
     }
 }
@@ -272,7 +310,7 @@ private fun Controls(player: Player, title: String, state: PlayerUiState, issueC
                 buildString {
                     append(if (state.isPlaying) "Playing" else "Paused")
                     if (issueCount > 0) append(" · $issueCount issue${if (issueCount == 1) "" else "s"}")
-                    append(" · ▼ stats")
+                    append(" · ▲ tracks · ▼ stats")
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color.White,
