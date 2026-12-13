@@ -77,7 +77,7 @@ fun BrowseScreen(
                 Text("Could not list this folder: ${s.message}", color = MaterialTheme.colorScheme.error)
                 val retryFocus = remember { FocusRequester() }
                 Button(onClick = { reloads++ }, modifier = Modifier.focusRequester(retryFocus)) { Text("Retry") }
-                LaunchedEffect(Unit) { retryFocus.requestFocus() }
+                InitialFocus(retryFocus)
             }
             is BrowseState.Loaded -> {
                 s.refreshError?.let {

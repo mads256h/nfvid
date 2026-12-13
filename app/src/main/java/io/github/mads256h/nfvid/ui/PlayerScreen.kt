@@ -1,0 +1,269 @@
+package io.github.mads256h.nfvid.ui
+
+import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.Util
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.compose.ContentFrame
+import androidx.media3.ui.compose.SURFACE_TYPE_SURFACE_VIEW
+import androidx.media3.ui.compose.state.rememberErrorState
+import androidx.media3.ui.compose.state.rememberProgressStateWithTickInterval
+import androidx.tv.material3.MaterialTheme
+import androidx.tv.material3.Text
+import io.github.mads256h.nfvid.player.PlaybackLogger
+import io.github.mads256h.nfvid.player.createPlayer
+import kotlinx.coroutines.delay
+import okhttp3.HttpUrl
+import okhttp3.OkHttpClient
+
+private const val CONTROLS_TIMEOUT_MS = 4_000L
+
+/**
+ * Full-screen playback of one video.
+ *
+ * Remote: OK / play-pause toggles playback, left / rewind seeks back 10 s,
+ * right / fast-forward seeks forward 30 s, up / down shows the controls,
+ * Back closes the player. The player closes by itself at the end.
+ */
+@OptIn(UnstableApi::class)
+@Composable
+fun PlayerScreen(url: HttpUrl, title: String, httpClient: OkHttpClient, onExit: () -> Unit) {
+    val context = LocalContext.current
+    val player = remember {
+        createPlayer(context.applicationContext, httpClient).apply {
+            addAnalyticsListener(PlaybackLogger())
+            setMediaItem(MediaItem.fromUri(url.toString()))
+            prepare()
+            playWhenReady = true
+        }
+    }
+    DisposableEffect(player) { onDispose { player.release() } }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { player.pause() }
+
+    val state = rememberPlayerState(player, onEnded = onExit)
+    val error = rememberErrorState(player).error
+
+    // Keep the TV from going to sleep while a video plays.
+    val view = LocalView.current
+    DisposableEffect(view, state.isPlaying) {
+        view.keepScreenOn = state.isPlaying
+        onDispose { view.keepScreenOn = false }
+    }
+
+    var controlsVisible by remember { mutableStateOf(true) }
+    var interactions by remember { mutableIntStateOf(0) }
+    LaunchedEffect(controlsVisible, state.isPlaying, interactions) {
+        if (controlsVisible && state.isPlaying) {
+            delay(CONTROLS_TIMEOUT_MS)
+            controlsVisible = false
+        }
+    }
+    fun showControls() {
+        controlsVisible = true
+        interactions++
+    }
+
+    val focus = remember { FocusRequester() }
+    InitialFocus(focus)
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .focusRequester(focus)
+            .focusable()
+            .onKeyEvent { event ->
+                if (event.type != KeyEventType.KeyDown || error != null) return@onKeyEvent false
+                when (event.key) {
+                    Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.MediaPlayPause, Key.Spacebar ->
+                        Util.handlePlayPauseButtonAction(player)
+                    Key.MediaPlay -> player.play()
+                    Key.MediaPause -> player.pause()
+                    Key.DirectionLeft, Key.MediaRewind -> player.seekBack()
+                    Key.DirectionRight, Key.MediaFastForward -> player.seekForward()
+                    Key.DirectionUp, Key.DirectionDown -> Unit
+                    else -> return@onKeyEvent false
+                }
+                showControls()
+                true
+            },
+    ) {
+        ContentFrame(
+            player = player,
+            modifier = Modifier.fillMaxSize(),
+            surfaceType = SURFACE_TYPE_SURFACE_VIEW,
+            contentScale = ContentScale.Fit,
+        )
+
+        if (state.isBuffering && error == null) {
+            Text(
+                "Buffering…",
+                modifier = Modifier.align(Alignment.Center).background(Color(0x99000000)).padding(16.dp),
+                color = Color.White,
+            )
+        }
+
+        AnimatedVisibility(
+            visible = controlsVisible && error == null,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter),
+        ) {
+            Controls(player, title, state)
+        }
+
+        if (error != null) ErrorPanel(error, Modifier.align(Alignment.Center))
+    }
+}
+
+private class PlayerUiState {
+    var isPlaying by mutableStateOf(false)
+    var isBuffering by mutableStateOf(true)
+}
+
+@Composable
+private fun rememberPlayerState(player: Player, onEnded: () -> Unit): PlayerUiState {
+    val state = remember { PlayerUiState() }
+    val currentOnEnded by rememberUpdatedState(onEnded)
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                state.isPlaying = isPlaying
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                state.isBuffering = playbackState == Player.STATE_BUFFERING
+                if (playbackState == Player.STATE_ENDED) currentOnEnded()
+            }
+        }
+        player.addListener(listener)
+        onDispose { player.removeListener(listener) }
+    }
+    return state
+}
+
+@OptIn(UnstableApi::class)
+@Composable
+private fun Controls(player: Player, title: String, state: PlayerUiState) {
+    // Only ticks while the controls are shown.
+    val progress = rememberProgressStateWithTickInterval(player, tickIntervalMs = 500)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000))))
+            .padding(horizontal = 48.dp, vertical = 27.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleLarge,
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        ProgressBar(progress.currentPositionMs, progress.bufferedPositionMs, progress.durationMs)
+        Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
+            Text(
+                if (state.isPlaying) "Playing" else "Paused",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White,
+            )
+            Text(
+                "${formatTime(progress.currentPositionMs)} / ${formatTime(progress.durationMs)}",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Color.White,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ProgressBar(positionMs: Long, bufferedMs: Long, durationMs: Long) {
+    fun fraction(ms: Long) = if (durationMs > 0) (ms.toFloat() / durationMs).coerceIn(0f, 1f) else 0f
+    BoxWithConstraints(
+        Modifier
+            .fillMaxWidth()
+            .height(6.dp)
+            .clip(RoundedCornerShape(3.dp))
+            .background(Color(0x40FFFFFF)),
+    ) {
+        Box(Modifier.width(maxWidth * fraction(bufferedMs)).fillMaxHeight().background(Color(0x80FFFFFF)))
+        Box(Modifier.width(maxWidth * fraction(positionMs)).fillMaxHeight().background(MaterialTheme.colorScheme.primary))
+    }
+}
+
+@Composable
+private fun ErrorPanel(error: PlaybackException, modifier: Modifier) {
+    Column(
+        modifier
+            .padding(48.dp)
+            .background(Color(0xE6000000), RoundedCornerShape(12.dp))
+            .padding(32.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text("Playback failed", style = MaterialTheme.typography.headlineSmall, color = Color.White)
+        Text(error.errorCodeName, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.error)
+        generateSequence<Throwable>(error) { it.cause }
+            .mapNotNull { it.message }
+            .distinct()
+            .forEach { Text(it, style = MaterialTheme.typography.bodyMedium, color = Color.White) }
+        Text("Press Back to return", style = MaterialTheme.typography.bodySmall, color = Color.LightGray)
+    }
+}
+
+private fun formatTime(ms: Long): String {
+    if (ms < 0) return "--:--"
+    val totalSeconds = ms / 1000
+    val h = totalSeconds / 3600
+    val m = totalSeconds / 60 % 60
+    val s = totalSeconds % 60
+    return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+}

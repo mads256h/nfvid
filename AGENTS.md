@@ -82,7 +82,12 @@ Package `io.github.mads256h.nfvid`:
 - `browse/` — HTTP directory listings: `DirectoryParser` (Jsoup; server
   agnostic, keeps only direct-child links), `DirectoryRepository` (fetch,
   in-memory cache, logging under tag `nfvid.Browse`).
-- `ui/` — Compose screens and Navigation 3 back stack (`NfvidApp`).
+- `player/` — `createPlayer` (ExoPlayer: hardware-only video decoders, no
+  extension decoders, OkHttp data source, keyframe seeking) and
+  `PlaybackLogger` (AnalyticsListener logging under tag `nfvid.Player`).
+- `ui/` — Compose screens and Navigation 3 back stack (`NfvidApp`);
+  `PlayerScreen` renders through a `SurfaceView` (needed for HDR / Dolby
+  Vision) via Media3 `ContentFrame`.
 
 Gotchas:
 
@@ -90,6 +95,12 @@ Gotchas:
   compile to `java.util.List` methods that only exist on API 35+. Use
   `removeAt(...)`.
 - Restore D-pad focus when returning to a list (see `rememberListFocus`).
+- Request initial focus with `InitialFocus`, not a bare `requestFocus()`:
+  requests made before the window has focus (cold start) are dropped,
+  leaving nothing focused.
+- `adb exec-out screencap` during playback captured the video on the test TV
+  while controls were shown, but was black with nothing drawn over the video
+  (likely a hardware overlay): check playback with the logs, not screenshots.
 
 ## Development environment
 

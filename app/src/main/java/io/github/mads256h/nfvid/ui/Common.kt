@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 
 /** Screen frame inside the TV overscan-safe area (48dp sides, 27dp top/bottom). */
@@ -33,10 +34,7 @@ fun TvScreen(content: @Composable ColumnScope.() -> Unit) {
  * Remembers which item of a list last had focus (across navigation) and puts
  * focus back on it, or on the first item, once the list is shown.
  */
-class ListFocus(
-    private val requester: FocusRequester,
-    initialKey: String?,
-) {
+class ListFocus(val requester: FocusRequester, initialKey: String?) {
     var focusedKey by mutableStateOf(initialKey)
         private set
 
@@ -45,15 +43,6 @@ class ListFocus(
         val target = focusedKey?.takeIf { it in keys } ?: keys.firstOrNull()
         val withRequester = if (key == target) focusRequester(requester) else this
         return withRequester.onFocusChanged { if (it.isFocused) focusedKey = key }
-    }
-
-    internal suspend fun restore() {
-        withFrameNanos { } // let the lazy list lay out its items first
-        try {
-            requester.requestFocus()
-        } catch (_: IllegalStateException) {
-            // The target item is not attached (e.g. the list is empty).
-        }
     }
 }
 
@@ -66,6 +55,26 @@ fun rememberListFocus(ready: Boolean): ListFocus {
             restore = { ListFocus(FocusRequester(), it) },
         ),
     ) { ListFocus(FocusRequester(), null) }
-    LaunchedEffect(ready) { if (ready) focus.restore() }
+    InitialFocus(focus.requester, ready)
     return focus
+}
+
+/**
+ * Moves focus to [requester] once [ready] and the window has focus, and again
+ * whenever the window gets focus back (after a dialog, the keyboard or
+ * returning to the app). A request made before the window has focus, as on a
+ * cold start, is otherwise lost, which leaves nothing focused on a TV.
+ */
+@Composable
+fun InitialFocus(requester: FocusRequester, ready: Boolean = true) {
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    LaunchedEffect(ready, windowFocused) {
+        if (!ready || !windowFocused) return@LaunchedEffect
+        withFrameNanos { } // let lazy lists lay out their items first
+        try {
+            requester.requestFocus()
+        } catch (_: IllegalStateException) {
+            // The target is not attached (e.g. the list is empty).
+        }
+    }
 }

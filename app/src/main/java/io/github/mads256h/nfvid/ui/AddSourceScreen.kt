@@ -85,7 +85,7 @@ fun AddSourceScreen(
         }
     }
 
-    LaunchedEffect(Unit) { fieldFocus.requestFocus() }
+    InitialFocus(fieldFocus)
 
     TvScreen {
         Text("Add media source", style = MaterialTheme.typography.headlineMedium)

@@ -1,0 +1,71 @@
+package io.github.mads256h.nfvid.player
+
+import android.content.Context
+import android.util.Log
+import androidx.annotation.OptIn
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
+import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import okhttp3.OkHttpClient
+
+private const val TAG = "nfvid.Player"
+
+/**
+ * Creates the ExoPlayer used for all playback: hardware video decoders only, no
+ * extension (software) decoders, media loaded through the app's shared
+ * [httpClient].
+ */
+@OptIn(UnstableApi::class)
+fun createPlayer(context: Context, httpClient: OkHttpClient): ExoPlayer {
+    val renderers = DefaultRenderersFactory(context)
+        .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_OFF)
+        .setEnableDecoderFallback(false)
+        .setMediaCodecSelector(HardwareVideoCodecSelector)
+    val mediaSources = DefaultMediaSourceFactory(OkHttpDataSource.Factory(httpClient))
+    val audioAttributes = AudioAttributes.Builder()
+        .setUsage(C.USAGE_MEDIA)
+        .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+        .build()
+    return ExoPlayer.Builder(context, renderers, mediaSources)
+        .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
+        .setSeekBackIncrementMs(10_000)
+        .setSeekForwardIncrementMs(30_000)
+        .build()
+        .apply {
+            // Seek to the nearest keyframe: exact seeks in 4K remuxes mean
+            // decoding up to several seconds of frames that are thrown away.
+            setSeekParameters(SeekParameters.CLOSEST_SYNC)
+        }
+}
+
+/**
+ * Offers only hardware-accelerated decoders for video, so playback never
+ * silently falls back to a software decoder. Audio decoders are all software
+ * and are left as they are (passthrough bypasses them anyway).
+ */
+@OptIn(UnstableApi::class)
+private object HardwareVideoCodecSelector : MediaCodecSelector {
+    override fun getDecoderInfos(
+        mimeType: String,
+        requiresSecureDecoder: Boolean,
+        requiresTunnelingDecoder: Boolean,
+    ): List<MediaCodecInfo> {
+        val all = MediaCodecUtil.getDecoderInfos(mimeType, requiresSecureDecoder, requiresTunnelingDecoder)
+        if (!MimeTypes.isVideo(mimeType)) return all
+        val hardware = all.filter { it.hardwareAccelerated }
+        if (hardware.size != all.size) {
+            Log.i(TAG, "Ignoring software decoders for $mimeType: ${all.filterNot { it.hardwareAccelerated }.map { it.name }}")
+        }
+        if (hardware.isEmpty()) Log.w(TAG, "No hardware decoder for $mimeType")
+        return hardware
+    }
+}
