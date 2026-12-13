@@ -118,3 +118,17 @@ nix develop --command ./gradlew assembleDebug
 - The flake includes an Android TV (API 34, x86) emulator image for testing;
   passthrough, HDR/Dolby Vision and refresh-rate switching need real
   hardware to verify.
+- Two dev shells: `default` (everything, incl. emulator and Android Studio)
+  and `ci` (just what building and testing needs). Keep both working.
+
+## CI
+
+`.github/workflows/ci.yml` runs on pushes to `master` and on pull requests:
+`nix develop .#ci --command ./gradlew testDebugUnitTest assembleDebug
+assembleRelease`, then uploads the debug and release APKs as artifacts
+(the release APK is unsigned for now). The Nix store and Gradle caches are
+cached between runs.
+
+Dependabot (`.github/dependabot.yml`) opens weekly update PRs for Gradle
+dependencies, the `flake.lock` inputs and the GitHub Actions used. After a
+nixpkgs or AGP bump, check that the SDK versions still match (see above).

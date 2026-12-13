@@ -33,71 +33,76 @@
         system:
         let
           pkgs = pkgsFor system;
-
-          androidComposition = pkgs.androidenv.composeAndroidPackages {
-            platformVersions = [
-              platformVersion
-              tvPlatformVersion
-            ];
-            buildToolsVersions = [
-              buildToolsVersion
-              "35.0.0"
-            ];
-            includeEmulator = true;
-            includeSystemImages = true;
-            # Android TV emulator image (only published as x86 for API 34).
-            systemImageTypes = [ "android-tv" ];
-            abiVersions = [ "x86" ];
-            includeSources = true;
-            includeNDK = false;
-          };
-
-          androidSdk = androidComposition.androidsdk;
-          sdkRoot = "${androidSdk}/libexec/android-sdk";
-
           jdk = pkgs.jdk21;
 
-          # Gradle downloads a dynamically linked aapt2 from Maven that does not
-          # run on NixOS; point AGP at the one from the Nix-provided SDK instead.
-          aapt2 = "${sdkRoot}/build-tools/${buildToolsVersion}/aapt2";
+          # `full` adds what is only needed interactively: the Android TV
+          # emulator and its system image, SDK sources and Android Studio.
+          # CI uses the lean variant, which is several GB smaller.
+          mkDevShell =
+            { full }:
+            let
+              androidComposition = pkgs.androidenv.composeAndroidPackages {
+                platformVersions = [ platformVersion ] ++ pkgs.lib.optional full tvPlatformVersion;
+                buildToolsVersions = [
+                  buildToolsVersion
+                  "35.0.0"
+                ];
+                includeEmulator = full;
+                includeSystemImages = full;
+                # Android TV emulator image (only published as x86 for API 34).
+                systemImageTypes = [ "android-tv" ];
+                abiVersions = [ "x86" ];
+                includeSources = full;
+                includeNDK = false;
+              };
 
-          # Android Studio runs Gradle through the tooling API, which ignores
-          # GRADLE_OPTS. Gradle also reads project properties from
-          # ORG_GRADLE_PROJECT_<name> variables in the daemon's environment, but
-          # this name contains dots, so it cannot be exported from the shell:
-          # set it with env(1) when starting Studio.
-          androidStudio = pkgs.writeShellScriptBin "android-studio" ''
-            exec env "ORG_GRADLE_PROJECT_android.aapt2FromMavenOverride=${aapt2}" \
-              ${pkgs.android-studio}/bin/android-studio "$@"
-          '';
+              androidSdk = androidComposition.androidsdk;
+              sdkRoot = "${androidSdk}/libexec/android-sdk";
+
+              # Gradle downloads a dynamically linked aapt2 from Maven that does not
+              # run on NixOS; point AGP at the one from the Nix-provided SDK instead.
+              aapt2 = "${sdkRoot}/build-tools/${buildToolsVersion}/aapt2";
+
+              # Android Studio runs Gradle through the tooling API, which ignores
+              # GRADLE_OPTS. Gradle also reads project properties from
+              # ORG_GRADLE_PROJECT_<name> variables in the daemon's environment, but
+              # this name contains dots, so it cannot be exported from the shell:
+              # set it with env(1) when starting Studio.
+              androidStudio = pkgs.writeShellScriptBin "android-studio" ''
+                exec env "ORG_GRADLE_PROJECT_android.aapt2FromMavenOverride=${aapt2}" \
+                  ${pkgs.android-studio}/bin/android-studio "$@"
+              '';
+            in
+            pkgs.mkShell {
+              packages = [
+                androidSdk
+                jdk
+                (pkgs.gradle.override { java = jdk; })
+                pkgs.kotlin
+                pkgs.ktlint
+              ]
+              ++ pkgs.lib.optional full androidStudio;
+
+              ANDROID_HOME = sdkRoot;
+              ANDROID_SDK_ROOT = sdkRoot;
+              JAVA_HOME = jdk.home;
+
+              # Command-line Gradle builds (the Studio wrapper above covers the IDE).
+              GRADLE_OPTS = "-Dorg.gradle.project.android.aapt2FromMavenOverride=${aapt2}";
+
+              shellHook = ''
+                # Make Android Studio and Gradle agree on the SDK location.
+                echo "sdk.dir=${sdkRoot}" > local.properties
+                export PATH="${sdkRoot}/platform-tools:${sdkRoot}/emulator:$PATH"
+              '';
+            };
         in
         {
-          default = pkgs.mkShell {
-            packages = [
-              androidSdk
-              jdk
-              (pkgs.gradle.override { java = jdk; })
-              pkgs.kotlin
-              pkgs.ktlint
-              androidStudio
-            ];
-
-            ANDROID_HOME = sdkRoot;
-            ANDROID_SDK_ROOT = sdkRoot;
-            JAVA_HOME = jdk.home;
-
-            # Command-line Gradle builds (the Studio wrapper above covers the IDE).
-            GRADLE_OPTS = "-Dorg.gradle.project.android.aapt2FromMavenOverride=${aapt2}";
-
-            shellHook = ''
-              # Make Android Studio and Gradle agree on the SDK location.
-              echo "sdk.dir=${sdkRoot}" > local.properties
-              export PATH="${sdkRoot}/platform-tools:${sdkRoot}/emulator:$PATH"
-            '';
-          };
+          default = mkDevShell { full = true; };
+          ci = mkDevShell { full = false; };
         }
       );
 
-      formatter = forAllSystems (system: (pkgsFor system).nixfmt-rfc-style);
+      formatter = forAllSystems (system: (pkgsFor system).nixfmt);
     };
 }
