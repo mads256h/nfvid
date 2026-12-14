@@ -143,6 +143,7 @@ class PlaybackDiagnostics(
     private var lastDroppedCount = 0
     private var lastDropAt = 0L
     private var recentDropped = 0
+    private var ticksSinceStats = 0
 
     /**
      * The buffer has filled up since playback started or the last seek. Only
@@ -177,6 +178,16 @@ class PlaybackDiagnostics(
         checkTunneling()
         val sample = sample()
         checkTunneledFreeze(sample)
+        if (player.isPlaying && ++ticksSinceStats >= STATS_LOG_TICKS) {
+            ticksSinceStats = 0
+            val counters = player.videoDecoderCounters
+            Log.i(
+                TAG,
+                "Stats: position ${player.currentPosition} ms, rendered ${sample.renderedFrames}, " +
+                    "dropped ${sample.droppedFrames}, skipped ${counters?.skippedOutputBufferCount ?: 0}, " +
+                    "buffered ${sample.bufferedMs} ms",
+            )
+        }
         val newlyDropped = sample.droppedFrames - lastDroppedCount
         lastDroppedCount = sample.droppedFrames
         if (newlyDropped > 0) {
@@ -554,6 +565,8 @@ class PlaybackDiagnostics(
         private const val COMFORTABLE_BUFFER_MS = 30_000L
         private const val SETTLE_MS = 30_000L
         private const val DROP_WINDOW_MS = 10_000L
+        /** A stats line every 10 ticks (seconds) of playback, for measuring over adb. */
+        private const val STATS_LOG_TICKS = 10
         private const val TUNNELED_FREEZE_TICKS = 3 // s, one tick per second
 
         /** Warn when download speed is below this multiple of the average bitrate. */

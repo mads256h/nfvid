@@ -159,9 +159,10 @@ Philips Google TV (TA5), Android 14, MediaTek MT9972, wired Ethernet,
 reachable with `adb` on the LAN. Hardware decoders: H.264, HEVC, Dolby
 Vision (several decoders; profile 8.6 verified), AV1, VP9, MPEG-2, MPEG-4.
 **No VC-1 decoder** (neither hardware nor platform software), so VC-1
-Blu-ray remuxes play through the FFmpeg fallback, dropping about a third of
-the frames (1080p25): FFmpeg's VC-1 decoder is single threaded and the CPU is a
-4-core Cortex-A73 running 32-bit (armeabi-v7a) userspace.
+Blu-ray remuxes play through the FFmpeg fallback, which is too slow for
+real time: FFmpeg's VC-1 decoder is single threaded and the CPU is a
+4-core Cortex-A73 running 32-bit (armeabi-v7a) userspace. The work on this,
+with measurements and tools, is tracked in [PERFORMANCE.md](PERFORMANCE.md).
 Passthrough of AC-3, E-AC-3, DTS-HD and TrueHD works.
 
 The display has a single mode (3840x2160 @ 60 Hz), although the panel itself
@@ -206,9 +207,13 @@ composite build (`settings.gradle.kts`) in place of the
 it (run after `git submodule update --init` and after an AGP bump; the build
 fails with a message when needed):
 
-- applies `third_party/patches/nextlib.patch`: adds the VC-1 decoder,
-  builds only the ARM ABIs (so no FFmpeg on the x86 emulator), uses the JDK
-  from the flake and skips the native build when its output is up to date;
+- applies `third_party/patches/nextlib.patch`: adds the VC-1 decoder and
+  the VC-1 speed-ups (timestamps, two decoder instances in
+  `split_decoder.h`, skipping B frames when late), builds only the ARM ABIs
+  (so no FFmpeg on the x86 emulator), uses the JDK from the flake, applies
+  the FFmpeg source patches in `third_party/patches/ffmpeg` and skips the
+  native build when its output is up to date (setup.sh and those patches
+  are hashed). See [PERFORMANCE.md](PERFORMANCE.md);
 - sets nextlib's AGP version to ours (a build may contain only one).
 
 The first build compiles FFmpeg, dav1d, libass etc. (several minutes); the

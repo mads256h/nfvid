@@ -1,0 +1,210 @@
+arm: NEON avg_vc1_mspel functions (B frame bi-prediction).
+
+FFmpeg has NEON versions of the put functions only; avg was C. The avg
+variants average the put result with the destination (vrhadd, as op_avg),
+so they are bit-exact. 40.0 -> 35.1 ms per 1080i frame on the Cortex-A73
+TV (see PERFORMANCE.md, T3).
+
+--- a/libavcodec/arm/vc1dsp_neon.S
++++ b/libavcodec/arm/vc1dsp_neon.S
+@@ -799,9 +799,19 @@
+ @   d30       filter_c
+ @   d31       filter_d
+ 
++@ Stores one row of 8 pixels from d21; avg first averages with the
++@ destination (rounding up), like the C op_avg. Uses d16.
++.macro mspel_store op
++  .ifc \op, avg
++        vld1.64         {d16}, [r0,:64]
++        vrhadd.u8       d21, d21, d16
++  .endif
++        vst1.64         {d21}, [r0,:64], r2     @ store and increment dst
++.endm
++
+ @ (uint8_t *dst [r0], const uint8_t *src [r1], ptrdiff_t stride [r2], int rnd [r3])
+-.macro put_vc1_mspel_mc_hv hmode vmode filter_h_a filter_h_b filter_h_c filter_h_d filter_v_a filter_v_b filter_v_c filter_v_d filter_add filter_shift
+-function ff_put_vc1_mspel_mc\hmode\()\vmode\()_neon, export=1
++.macro vc1_mspel_mc_hv op hmode vmode filter_h_a filter_h_b filter_h_c filter_h_d filter_v_a filter_v_b filter_v_c filter_v_d filter_add filter_shift
++function ff_\op\()_vc1_mspel_mc\hmode\()\vmode\()_neon, export=1
+         push            {r4, r11, lr}
+         mov             r11, sp                 @ r11 = stack pointer before realignmnet
+ A       bic             sp,  sp,  #15           @ sp = round down to multiple of 16 bytes
+@@ -866,7 +876,7 @@
+ 
+         mspel_filter.16 q11, q12, d22, d23, d21, d0, d1, d2, d3, d4, d5, d6, d7, \filter_h_a, \filter_h_b, \filter_h_c, \filter_h_d, d28, d29, d30, d31, q13, 7
+ 
+-        vst1.64         {d21}, [r0,:64], r2     @ store and increment dst
++        mspel_store     \op
+ 
+         bne             2b
+ 
+@@ -877,7 +887,10 @@
+ 
+ @ Use C preprocessor and assembler macros to expand to functions for horizontal and vertical filtering.
+ #define PUT_VC1_MSPEL_MC_HV(hmode, vmode)   \
+-    put_vc1_mspel_mc_hv hmode, vmode, \
++    VC1_MSPEL_MC_HV(put, hmode, vmode); \
++    VC1_MSPEL_MC_HV(avg, hmode, vmode)
++#define VC1_MSPEL_MC_HV(op, hmode, vmode)   \
++    vc1_mspel_mc_hv op, hmode, vmode, \
+         MSPEL_MODE_ ## hmode ## _MUL_CONSTANTS, \
+         MSPEL_MODE_ ## vmode ## _MUL_CONSTANTS, \
+         MSPEL_MODES_ ## hmode ## vmode ## _ADDSHIFT_CONSTANTS
+@@ -893,9 +906,10 @@
+ PUT_VC1_MSPEL_MC_HV(3, 3)
+ 
+ #undef PUT_VC1_MSPEL_MC_HV
++#undef VC1_MSPEL_MC_HV
+ 
+-.macro  put_vc1_mspel_mc_h_only hmode filter_a filter_b filter_c filter_d filter_add filter_shift
+-function ff_put_vc1_mspel_mc\hmode\()0_neon, export=1
++.macro  vc1_mspel_mc_h_only op hmode filter_a filter_b filter_c filter_d filter_add filter_shift
++function ff_\op\()_vc1_mspel_mc\hmode\()0_neon, export=1
+         rsb             r3,   r3,   #\filter_add        @ r3 = filter_add - r = filter_add - rnd
+         mov             r12,  #8                        @ loop counter
+         sub             r1,   r1,   #1                  @ slide back, using immediate
+@@ -912,7 +926,7 @@
+ 
+         mspel_filter    q11, d21, d0, d1, d2, d3, \filter_a, \filter_b, \filter_c, \filter_d, d28, d29, d30, d31, q13, \filter_shift
+ 
+-        vst1.64         {d21}, [r0,:64], r2             @ store and increment dst
++        mspel_store     \op
+ 
+         bne             1b
+ 
+@@ -922,7 +936,8 @@
+ 
+ @ Use C preprocessor and assembler macros to expand to functions for horizontal only filtering.
+ #define PUT_VC1_MSPEL_MC_H_ONLY(hmode) \
+-        put_vc1_mspel_mc_h_only hmode, MSPEL_MODE_ ## hmode ## _MUL_CONSTANTS, MSPEL_MODE_ ## hmode ## _ADDSHIFT_CONSTANTS
++        vc1_mspel_mc_h_only put, hmode, MSPEL_MODE_ ## hmode ## _MUL_CONSTANTS, MSPEL_MODE_ ## hmode ## _ADDSHIFT_CONSTANTS; \
++        vc1_mspel_mc_h_only avg, hmode, MSPEL_MODE_ ## hmode ## _MUL_CONSTANTS, MSPEL_MODE_ ## hmode ## _ADDSHIFT_CONSTANTS
+ 
+ PUT_VC1_MSPEL_MC_H_ONLY(1)
+ PUT_VC1_MSPEL_MC_H_ONLY(2)
+@@ -931,8 +946,8 @@
+ #undef PUT_VC1_MSPEL_MC_H_ONLY
+ 
+ @ (uint8_t *dst [r0], const uint8_t *src [r1], ptrdiff_t stride [r2], int rnd [r3])
+-.macro put_vc1_mspel_mc_v_only vmode filter_a filter_b filter_c filter_d filter_add filter_shift
+-function ff_put_vc1_mspel_mc0\vmode\()_neon, export=1
++.macro vc1_mspel_mc_v_only op vmode filter_a filter_b filter_c filter_d filter_add filter_shift
++function ff_\op\()_vc1_mspel_mc0\vmode\()_neon, export=1
+         add             r3,   r3,   #\filter_add - 1    @ r3 = filter_add - r = filter_add - (1 - rnd) = filter_add - 1 + rnd
+         mov             r12,  #8                        @ loop counter
+         sub             r1,   r1,   r2                  @ r1 = &src[-stride]      @ slide back
+@@ -948,19 +963,19 @@
+ 
+         vld1.64         {d3},  [r1], r2                 @ d3 = src[stride * 2]
+         mspel_filter    q11, d21, d0, d1, d2, d3, \filter_a, \filter_b, \filter_c, \filter_d, d28, d29, d30, d31, q13, \filter_shift
+-        vst1.64         {d21}, [r0,:64], r2             @ store and increment dst
++        mspel_store     \op
+ 
+         vld1.64         {d0},  [r1], r2                 @ d0 = next line
+         mspel_filter    q11, d21, d1, d2, d3, d0, \filter_a, \filter_b, \filter_c, \filter_d, d28, d29, d30, d31, q13, \filter_shift
+-        vst1.64         {d21}, [r0,:64], r2             @ store and increment dst
++        mspel_store     \op
+ 
+         vld1.64         {d1},  [r1], r2                 @ d1 = next line
+         mspel_filter    q11, d21, d2, d3, d0, d1, \filter_a, \filter_b, \filter_c, \filter_d, d28, d29, d30, d31, q13, \filter_shift
+-        vst1.64         {d21}, [r0,:64], r2             @ store and increment dst
++        mspel_store     \op
+ 
+         vld1.64         {d2},  [r1], r2                 @ d2 = next line
+         mspel_filter    q11, d21, d3, d0, d1, d2, \filter_a, \filter_b, \filter_c, \filter_d, d28, d29, d30, d31, q13, \filter_shift
+-        vst1.64         {d21}, [r0,:64], r2             @ store and increment dst
++        mspel_store     \op
+ 
+         bne             1b
+ 
+@@ -970,7 +985,8 @@
+ 
+ @ Use C preprocessor and assembler macros to expand to functions for vertical only filtering.
+ #define PUT_VC1_MSPEL_MC_V_ONLY(vmode) \
+-        put_vc1_mspel_mc_v_only vmode, MSPEL_MODE_ ## vmode ## _MUL_CONSTANTS, MSPEL_MODE_ ## vmode ## _ADDSHIFT_CONSTANTS
++        vc1_mspel_mc_v_only put, vmode, MSPEL_MODE_ ## vmode ## _MUL_CONSTANTS, MSPEL_MODE_ ## vmode ## _ADDSHIFT_CONSTANTS; \
++        vc1_mspel_mc_v_only avg, vmode, MSPEL_MODE_ ## vmode ## _MUL_CONSTANTS, MSPEL_MODE_ ## vmode ## _ADDSHIFT_CONSTANTS
+ 
+ PUT_VC1_MSPEL_MC_V_ONLY(1)
+ PUT_VC1_MSPEL_MC_V_ONLY(2)
+@@ -978,6 +994,18 @@
+ 
+ #undef PUT_VC1_MSPEL_MC_V_ONLY
+ 
++function ff_avg_pixels8x8_neon, export=1
++        mov             r12, #8
++1:
++        subs            r12, r12, #1
++        vld1.64         {d0}, [r1], r2
++        vld1.64         {d1}, [r0,:64]
++        vrhadd.u8       d0, d0, d1
++        vst1.64         {d0}, [r0,:64], r2
++        bne             1b
++        bx              lr
++endfunc
++
+ function ff_put_pixels8x8_neon, export=1
+         vld1.64         {d0}, [r1], r2
+         vld1.64         {d1}, [r1], r2
+--- a/libavcodec/arm/vc1dsp_init_neon.c
++++ b/libavcodec/arm/vc1dsp_init_neon.c
+@@ -43,18 +43,32 @@
+ void ff_put_pixels8x8_neon(uint8_t *block, const uint8_t *pixels,
+                            ptrdiff_t line_size, int rnd);
+ 
+-#define DECL_PUT(X, Y) \
+-void ff_put_vc1_mspel_mc##X##Y##_neon(uint8_t *dst, const uint8_t *src, \
++void ff_avg_pixels8x8_neon(uint8_t *block, const uint8_t *pixels,
++                           ptrdiff_t line_size, int rnd);
++
++static void ff_avg_pixels16x16_neon(uint8_t *dst, const uint8_t *src,
++                                    ptrdiff_t stride, int rnd)
++{
++  ff_avg_pixels8x8_neon(dst+0, src+0, stride, rnd);
++  ff_avg_pixels8x8_neon(dst+8, src+8, stride, rnd);
++  dst += 8*stride; src += 8*stride;
++  ff_avg_pixels8x8_neon(dst+0, src+0, stride, rnd);
++  ff_avg_pixels8x8_neon(dst+8, src+8, stride, rnd);
++}
++
++#define DECL_OP(OP, X, Y) \
++void ff_##OP##_vc1_mspel_mc##X##Y##_neon(uint8_t *dst, const uint8_t *src, \
+                                       ptrdiff_t stride, int rnd); \
+-static void ff_put_vc1_mspel_mc##X##Y##_16_neon(uint8_t *dst, const uint8_t *src, \
++static void ff_##OP##_vc1_mspel_mc##X##Y##_16_neon(uint8_t *dst, const uint8_t *src, \
+                                          ptrdiff_t stride, int rnd) \
+ { \
+-  ff_put_vc1_mspel_mc##X##Y##_neon(dst+0, src+0, stride, rnd); \
+-  ff_put_vc1_mspel_mc##X##Y##_neon(dst+8, src+8, stride, rnd); \
++  ff_##OP##_vc1_mspel_mc##X##Y##_neon(dst+0, src+0, stride, rnd); \
++  ff_##OP##_vc1_mspel_mc##X##Y##_neon(dst+8, src+8, stride, rnd); \
+   dst += 8*stride; src += 8*stride; \
+-  ff_put_vc1_mspel_mc##X##Y##_neon(dst+0, src+0, stride, rnd); \
+-  ff_put_vc1_mspel_mc##X##Y##_neon(dst+8, src+8, stride, rnd); \
++  ff_##OP##_vc1_mspel_mc##X##Y##_neon(dst+0, src+0, stride, rnd); \
++  ff_##OP##_vc1_mspel_mc##X##Y##_neon(dst+8, src+8, stride, rnd); \
+ }
++#define DECL_PUT(X, Y) DECL_OP(put, X, Y) DECL_OP(avg, X, Y)
+ 
+ DECL_PUT(1, 0)
+ DECL_PUT(2, 0)
+@@ -145,7 +159,9 @@
+ 
+ #define FN_ASSIGN(X, Y) \
+     dsp->put_vc1_mspel_pixels_tab[0][X+4*Y] = ff_put_vc1_mspel_mc##X##Y##_16_neon; \
+-    dsp->put_vc1_mspel_pixels_tab[1][X+4*Y] = ff_put_vc1_mspel_mc##X##Y##_neon
++    dsp->put_vc1_mspel_pixels_tab[1][X+4*Y] = ff_put_vc1_mspel_mc##X##Y##_neon; \
++    dsp->avg_vc1_mspel_pixels_tab[0][X+4*Y] = ff_avg_vc1_mspel_mc##X##Y##_16_neon; \
++    dsp->avg_vc1_mspel_pixels_tab[1][X+4*Y] = ff_avg_vc1_mspel_mc##X##Y##_neon
+ 
+ av_cold void ff_vc1dsp_init_neon(VC1DSPContext *dsp)
+ {
+@@ -166,6 +182,8 @@
+     dsp->vc1_h_loop_filter16 = ff_vc1_h_loop_filter16_neon;
+ 
+     dsp->put_vc1_mspel_pixels_tab[1][ 0] = ff_put_pixels8x8_neon;
++    dsp->avg_vc1_mspel_pixels_tab[0][ 0] = ff_avg_pixels16x16_neon;
++    dsp->avg_vc1_mspel_pixels_tab[1][ 0] = ff_avg_pixels8x8_neon;
+     FN_ASSIGN(1, 0);
+     FN_ASSIGN(2, 0);
+     FN_ASSIGN(3, 0);
