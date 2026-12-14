@@ -47,8 +47,10 @@ nfvid is a deliberately simple video player app for **Android TV**.
 
 Keep the app simple: a directory/URL browser and a player. Movie / series
 folders (Radarr / Sonarr naming, `{tmdb=…}` tags) are shown as a poster
-library from the `.nfo` files and artwork next to the videos; the plain file
-list stays reachable ("Browse files"). Playback resumes where it was left, and
+library from the `.nfo` files and artwork next to the videos. The home
+screen combines the libraries of all sources into one "Movies" and one
+"Series" grid; its "Files" tab lists the sources as plain file lists, and
+movie / series pages keep "Browse files". Playback resumes where it was left, and
 watched videos are marked (per video URL, kept on the device). No library
 database, accounts, or other extra features unless asked.
 
@@ -100,6 +102,9 @@ Package `io.github.mads256h.nfvid`:
   files), `MetadataSource` (`NfoMetadataSource`; another source such as TMDB
   can be added and is merged with `Metadata.fillFrom`) and
   `LibraryRepository` (in-memory cache, logs under tag `nfvid.Library`).
+  `HomeLibrary` finds the library folders of all sources (a source that is
+  a library, or libraries directly inside it) and splits them into movies
+  and series (`HomeContent`), loading every item for that.
   `Series.kt`: `Season` (season folders and their posters), `Episode` (episode
   nfo, thumbnail, SxxEyy fallback from the file name) and `SeasonDetails`
   (air dates, total runtime, format). The nfo files have no per-season text;
@@ -121,6 +126,9 @@ Package `io.github.mads256h.nfvid`:
   transfers; `FrameRateMonitor` measures the frame rate from frame
   timestamps (Matroska files usually don't declare one).
 - `ui/` — Compose screens and Navigation 3 back stack (`NfvidApp`);
+  `HomeScreen` is the start screen (tabs Movies / Series / Files, drawn once
+  over the tab's contents so they keep focus; `SourcesList` is the Files
+  tab);
   `PlayerScreen` renders through a `SurfaceView` (needed for HDR / Dolby
   Vision) via Media3 `ContentFrame`; `PlayerDiagnosticsUi` has the issue
   alert (errors stay on screen) and the stats panel (Down / Info / Menu).

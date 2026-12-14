@@ -1,8 +1,10 @@
 package io.github.mads256h.nfvid.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
 import io.github.mads256h.nfvid.AppContainer
@@ -13,7 +15,7 @@ import io.github.mads256h.nfvid.library.LibraryFolder
 import io.github.mads256h.nfvid.library.Season
 import okhttp3.HttpUrl
 
-private data object SourcesKey
+private data object HomeKey
 private data object AddSourceKey
 private data class BrowseKey(val source: MediaSource, val url: HttpUrl, val raw: Boolean = false)
 private data class MovieKey(val source: MediaSource, val folder: LibraryFolder)
@@ -29,9 +31,19 @@ private data class LanguagePickerKey(val kind: LanguageKind)
 @Composable
 fun NfvidApp(container: AppContainer, onExit: () -> Unit, playUrl: HttpUrl? = null) {
     val backStack = remember {
-        mutableStateListOf<Any>(SourcesKey).apply {
+        mutableStateListOf<Any>(HomeKey).apply {
             if (playUrl != null) add(PlayerKey(playUrl, playUrl.pathSegments.last(), fromStart = true))
         }
+    }
+
+    val sources by container.sources.sources.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    // The source a library folder belongs to (the innermost one containing it),
+    // for the folder paths of "Browse files". The home screen combines them all.
+    fun sourceOf(url: HttpUrl): MediaSource {
+        val text = url.toString()
+        return sources.filter { text.startsWith(it.url.toString()) }.maxByOrNull { it.url.toString().length }
+            ?: MediaSource(url.newBuilder().encodedPath("/").build())
     }
 
     fun pop() {
@@ -43,12 +55,20 @@ fun NfvidApp(container: AppContainer, onExit: () -> Unit, playUrl: HttpUrl? = nu
         backStack = backStack,
         onBack = ::pop,
         entryProvider = entryProvider {
-            entry<SourcesKey> {
-                SourcesScreen(
-                    repository = container.sources,
-                    onOpen = { backStack.add(BrowseKey(it, it.url)) },
-                    onAdd = { backStack.add(AddSourceKey) },
+            entry<HomeKey> {
+                HomeScreen(
+                    sources = container.sources,
+                    home = container.home,
+                    library = container.library,
+                    history = container.history,
+                    onOpenSource = { backStack.add(BrowseKey(it, it.url, raw = true)) },
+                    onAddSource = { backStack.add(AddSourceKey) },
                     onSettings = { backStack.add(SettingsKey) },
+                    onOpenMovie = { backStack.add(MovieKey(sourceOf(it.url), it)) },
+                    onOpenSeries = { backStack.add(SeriesKey(sourceOf(it.url), it)) },
+                    onOpenCollection = { backStack.add(CollectionKey(sourceOf(it.folders.first().url), it)) },
+                    onOpenInfo = { backStack.add(InfoKey(it)) },
+                    onOpenFolder = { backStack.add(BrowseKey(sourceOf(it), it)) },
                 )
             }
             entry<AddSourceKey> {
@@ -79,11 +99,11 @@ fun NfvidApp(container: AppContainer, onExit: () -> Unit, playUrl: HttpUrl? = nu
                     history = container.history,
                     focus = rememberListFocus(ready = true),
                     groupCollections = false,
-                    onOpenMovie = { backStack.add(MovieKey(key.source, it)) },
-                    onOpenSeries = { backStack.add(SeriesKey(key.source, it)) },
+                    onOpenMovie = { backStack.add(MovieKey(sourceOf(it.url), it)) },
+                    onOpenSeries = { backStack.add(SeriesKey(sourceOf(it.url), it)) },
                     onOpenCollection = {},
                     onOpenInfo = { backStack.add(InfoKey(it)) },
-                    onOpenFolder = { backStack.add(BrowseKey(key.source, it)) },
+                    onOpenFolder = { backStack.add(BrowseKey(sourceOf(it), it)) },
                     onBrowseFiles = null,
                 )
             }

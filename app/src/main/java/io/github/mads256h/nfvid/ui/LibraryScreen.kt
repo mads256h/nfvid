@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -95,6 +96,10 @@ fun LibraryGrid(
     onOpenInfo: (InfoTarget) -> Unit,
     onOpenFolder: (HttpUrl) -> Unit,
     onBrowseFiles: (() -> Unit)?,
+    /** Shown in place of [title] (the home screen's tabs). */
+    header: (@Composable RowScope.() -> Unit)? = null,
+    /** Whether to move focus into the grid once it is shown. */
+    takeFocus: Boolean = true,
 ) {
     val loaded = if (groupCollections) rememberAllLoaded(folders, repository) else folders.size
     val entries = remember(folders, groupCollections, loaded == folders.size) {
@@ -110,7 +115,7 @@ fun LibraryGrid(
     }
     val keys = remember(entries) { entries.orEmpty().map { it.key } }
     val focused = entries?.let { list -> list.firstOrNull { it.key == focus.focusedKey } ?: list.firstOrNull() }
-    InitialFocus(focus.requester, ready = entries != null)
+    InitialFocus(focus.requester, ready = takeFocus && entries != null)
     // The backdrop and details follow focus after a short pause, so scrolling
     // quickly through the grid does not load every fanart.
     val shown = rememberSettled(focused)
@@ -154,13 +159,17 @@ fun LibraryGrid(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.graphicsLayer { alpha = 1f - fade.value },
             ) {
-                Text(
-                    title,
-                    style = MaterialTheme.typography.titleLarge,
-                    maxLines = 1,
-                    overflow = TextOverflow.StartEllipsis,
-                    modifier = Modifier.weight(1f),
-                )
+                if (header != null) {
+                    header()
+                } else {
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.StartEllipsis,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 if (onBrowseFiles != null) OutlinedButton(onClick = onBrowseFiles) { Text("Browse files") }
             }
             when (shown) {

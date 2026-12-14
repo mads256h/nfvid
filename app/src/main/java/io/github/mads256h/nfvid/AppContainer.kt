@@ -6,6 +6,7 @@ import io.github.mads256h.nfvid.browse.DirectoryRepository
 import io.github.mads256h.nfvid.data.PlayerSettings
 import io.github.mads256h.nfvid.data.SourceRepository
 import io.github.mads256h.nfvid.data.WatchHistory
+import io.github.mads256h.nfvid.library.HomeLibrary
 import io.github.mads256h.nfvid.library.LibraryRepository
 import io.github.mads256h.nfvid.library.NfoMetadataSource
 import java.util.concurrent.TimeUnit
@@ -31,4 +32,7 @@ class AppContainer(context: Context) {
 
     /** Movie / series metadata, from the nfo files next to the videos. */
     val library = LibraryRepository(directories, listOf(NfoMetadataSource(httpClient)))
+
+    /** The movies and series of all sources, for the home screen. */
+    val home = HomeLibrary(directories, library)
 }
