@@ -153,6 +153,24 @@ leading B frames of a GOP need the previous GOP's last reference frame.
 | T2: `--cpu=cortex-a73` (`-mcpu=cortex-a73`) | 24.7 vs 25.0 fps with T1 (three alternating runs each): no gain. Not applied. (ARM vs Thumb: FFmpeg already builds ARM code.) |
 | More input/output buffers for the FFmpeg video renderer (4/4 → 16/16) | Same drops in the app (the drops then were F1); decoder utilization unchanged. Reverted. |
 
+## Other VC-1 content
+
+**Rick and Morty S01E01** (checked 2026-12-14): VC-1 Advanced Profile L3,
+1920x1080, **progressive 23.976 fps**, ~12 Mbit/s video, all GOPs closed,
+and the stream has the **loop filter off** (sequence header `LoopFilter=0`),
+so T1 changes nothing here. Same Matroska VFW timestamps as Planet Earth
+(F1 needed: output 41.7 ms steps), but only I frames are flagged as
+keyframes (P frames are not), so T9 also deals P frames out; that only
+affects the balance (anchors are decoded by both instances).
+
+- Decode (60 s from 5:00): 76.1 fps single instance, 80.8 fps with two:
+  3x real time, animation is cheap to decode. Output bit-identical for 1
+  and 2 instances and with T1's option (`hash=1`, 400 frames, 0 lost).
+- In the app: 0:00–1:50 1 dropped frame (at ~55 s, with the decoder
+  threads at ~42 % of a core, so not decoding speed; not investigated),
+  10:08–11:30 after seeking 0 dropped. 23.976 fps still gets 3:2 pulldown
+  on this 60 Hz display (see AGENTS.md).
+
 ## Tools
 
 - `tools/vc1bench/vc1bench.cc` + `run.sh`: decode benchmark on the TV with
