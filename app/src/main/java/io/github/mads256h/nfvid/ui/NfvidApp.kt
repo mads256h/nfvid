@@ -27,8 +27,12 @@ private data class LanguagesKey(val kind: LanguageKind)
 private data class LanguagePickerKey(val kind: LanguageKind)
 
 @Composable
-fun NfvidApp(container: AppContainer, onExit: () -> Unit) {
-    val backStack = remember { mutableStateListOf<Any>(SourcesKey) }
+fun NfvidApp(container: AppContainer, onExit: () -> Unit, playUrl: HttpUrl? = null) {
+    val backStack = remember {
+        mutableStateListOf<Any>(SourcesKey).apply {
+            if (playUrl != null) add(PlayerKey(playUrl, playUrl.pathSegments.last(), fromStart = true))
+        }
+    }
 
     fun pop() {
         // removeLast() would call List.removeLast, which only exists from API 35.

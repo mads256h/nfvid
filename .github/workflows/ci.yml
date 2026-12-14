@@ -42,7 +42,7 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: third_party/nextlib/ffmpeg/output
-          key: nextlib-ffmpeg-${{ hashFiles('flake.lock', 'third_party/patches/nextlib.patch') }}-${{ hashFiles('third_party/nextlib/ffmpeg/setup.sh') }}
+          key: nextlib-ffmpeg-${{ hashFiles('flake.lock', 'third_party/patches/nextlib.patch', 'third_party/patches/ffmpeg/*.patch') }}-${{ hashFiles('third_party/nextlib/ffmpeg/setup.sh') }}
 
       # Caches ~/.gradle (wrapper, dependencies, build cache).
       - uses: gradle/actions/setup-gradle@v6

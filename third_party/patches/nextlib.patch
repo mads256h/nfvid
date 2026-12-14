@@ -1,15 +1,30 @@
+diff --git a/build.gradle.kts b/build.gradle.kts
+index ed5ab9c..92a8c69 100644
+--- a/build.gradle.kts
++++ b/build.gradle.kts
+@@ -19,6 +19,8 @@ val ffmpegSetup = tasks.register<Exec>("ffmpegSetup") {
+     environment("ANDROID_NDK_VERSION", libs.versions.ndk.get())
+     environment("ANDROID_CMAKE_VERSION", libs.versions.cmake.get())
+     inputs.file(file("ffmpeg/setup.sh"))
++    // nfvid's FFmpeg source patches, applied by setup.sh.
++    inputs.dir(file("../patches/ffmpeg"))
+     inputs.property("ndkVersion", libs.versions.ndk.get())
+     inputs.property("cmakeVersion", libs.versions.cmake.get())
+     outputs.dir(file("ffmpeg/output"))
 diff --git a/ffmpeg/setup.sh b/ffmpeg/setup.sh
-index ca8c05a..098b5b8 100755
+index ca8c05a..c049413 100755
 --- a/ffmpeg/setup.sh
 +++ b/ffmpeg/setup.sh
-@@ -18,14 +18,23 @@ BASE_DIR=$(cd "$(dirname "$0")" && pwd)
+@@ -18,14 +18,25 @@ BASE_DIR=$(cd "$(dirname "$0")" && pwd)
  BUILD_DIR=$BASE_DIR/build
  OUTPUT_DIR=$BASE_DIR/output
  SOURCES_DIR=$BASE_DIR/sources
 +
 +# Skip the (long) native build when the output was built by this exact script,
 +# e.g. restored from a CI cache.
-+SETUP_HASH=$(sha256sum "$BASE_DIR/setup.sh" | cut -d" " -f1)
++# nfvid's FFmpeg source patches (third_party/patches/ffmpeg) are part of it.
++FFMPEG_PATCHES_DIR=$(cd "$BASE_DIR/../../patches/ffmpeg" && pwd)
++SETUP_HASH=$(cat "$BASE_DIR/setup.sh" "$FFMPEG_PATCHES_DIR"/*.patch | sha256sum | cut -d" " -f1)
 +if [[ "$(cat "$OUTPUT_DIR/.setup-hash" 2>/dev/null)" == "$SETUP_HASH" ]]; then
 +  echo "Native libraries are up to date ($OUTPUT_DIR)"
 +  exit 0
@@ -28,7 +43,19 @@ index ca8c05a..098b5b8 100755
  JOBS=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || sysctl -n hw.physicalcpu 2>/dev/null || echo 4)
  
  # Gradle supplies these; standalone callers use the same pinned versions.
-@@ -309,3 +318,4 @@ for entry in "libass-$LIBASS_VERSION/COPYING" "freetype-$FREETYPE_VERSION/docs/F
+@@ -276,6 +287,11 @@ fi
+ if [[ ! -d "$FFMPEG_DIR" ]]; then
+   downloadSource "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.gz" "$FFMPEG_DIR"
+ fi
++for ffmpegPatch in "$FFMPEG_PATCHES_DIR"/*.patch; do
++  if ! patch -d "$FFMPEG_DIR" -p1 -R --dry-run -s -f < "$ffmpegPatch" >/dev/null 2>&1; then
++    patch -d "$FFMPEG_DIR" -p1 -s -f < "$ffmpegPatch"
++  fi
++done
+ if [[ ! -d "$DAV1D_DIR" ]]; then
+   downloadSource "https://github.com/videolan/dav1d/archive/refs/tags/${DAV1D_VERSION}.tar.gz" "$DAV1D_DIR"
+ fi
+@@ -309,3 +325,4 @@ for entry in "libass-$LIBASS_VERSION/COPYING" "freetype-$FREETYPE_VERSION/docs/F
    cp "$SOURCES_DIR/$entry" "$OUTPUT_DIR/licenses/native-dependencies/$entry"
  done
  buildFfmpeg
@@ -64,6 +91,586 @@ index f21be9e..a1b6f5d 100644
          }
      }
  
+diff --git a/media3ext/src/main/cpp/ffvideo.cpp b/media3ext/src/main/cpp/ffvideo.cpp
+index 70f0962..1ba7ca7 100644
+--- a/media3ext/src/main/cpp/ffvideo.cpp
++++ b/media3ext/src/main/cpp/ffvideo.cpp
+@@ -10,6 +10,7 @@
+ #include <deque>
+ #include <memory>
+ #include "ffcommon.h"
++#include "split_decoder.h"
+ 
+ extern "C" {
+ #ifdef __cplusplus
+@@ -190,6 +191,10 @@ static int DiscardLockedBuffer(ANativeWindow *window) {
+ struct JniContext {
+     ~JniContext() {
+         ClearPendingFrames();
++        if (split) {
++            split.reset();  // Owns codecContext.
++            codecContext = nullptr;
++        }
+         releaseContext(codecContext);
+     }
+ 
+@@ -198,8 +203,45 @@ struct JniContext {
+         pendingFrames.clear();
+     }
+ 
++    // Packets that produced no frame: skipped (skip_frame) or undecodable. The decoder
++    // holds back up to has_b_frames frames for reordering, which are not lost.
++    int64_t LostFrames() const {
++        if (split) return split->LostFrames();
++        if (!countingLost) return 0;
++        const int64_t lost = packetsSent - framesReceived - codecContext->has_b_frames - lostBaseline;
++        return lost > 0 ? lost : 0;
++    }
++
++    void Flush() {
++        ClearPendingFrames();
++        if (split) split->Flush();
++        else avcodec_flush_buffers(codecContext);
++        ResetLostFrames();
++    }
++
++    void SetSkipNonReferenceFrames(bool skip) {
++        if (split) split->SetSkipNonReferenceFrames(skip);
++        else codecContext->skip_frame = skip ? AVDISCARD_NONREF : AVDISCARD_DEFAULT;
++    }
++
++    void ResetLostFrames() {
++        packetsSent = 0;
++        framesReceived = 0;
++        lostBaseline = 0;
++        countingLost = false;
++    }
++
+     // Returns VIDEO_DECODER_* statuses, keeping receive errors distinct from bad input.
+     int SendPacket(const AVPacket *packet) {
++        if (split) {
++            const int result = split->Send(packet);
++            if (result < 0 && result != AVERROR_EOF) {
++                logError("avcodec_send_packet", result);
++                return result == AVERROR_INVALIDDATA ? VIDEO_DECODER_ERROR_INVALID_DATA
++                                                     : VIDEO_DECODER_ERROR_OTHER;
++            }
++            return VIDEO_DECODER_SUCCESS;
++        }
+         int result;
+         while ((result = avcodec_send_packet(codecContext, packet)) == AVERROR(EAGAIN)) {
+             // FFmpeg has not accepted this packet. Preserve queued output and retry
+@@ -227,17 +269,31 @@ struct JniContext {
+             return result == AVERROR_INVALIDDATA ? VIDEO_DECODER_ERROR_INVALID_DATA
+                                                  : VIDEO_DECODER_ERROR_OTHER;
+         }
++        if (packet) packetsSent++;
+         return VIDEO_DECODER_SUCCESS;
+     }
+ 
+     int ReceiveFrame(AVFrame **frame) {
++        if (split) return split->Receive(frame);
++        int result;
+         if (!pendingFrames.empty()) {
+             *frame = pendingFrames.front();
+             pendingFrames.pop_front();
+-            return 0;
++            result = 0;
++        } else {
++            *frame = av_frame_alloc();
++            result = *frame ? avcodec_receive_frame(codecContext, *frame) : AVERROR(ENOMEM);
+         }
+-        *frame = av_frame_alloc();
+-        return *frame ? avcodec_receive_frame(codecContext, *frame) : AVERROR(ENOMEM);
++        if (!result) {
++            framesReceived++;
++            if (!countingLost) {
++                // Packets before the first frame after a reset (e.g. the leading B frames
++                // of an open GOP after a seek) are expected to produce nothing.
++                countingLost = true;
++                lostBaseline = packetsSent - framesReceived - codecContext->has_b_frames;
++            }
++        }
++        return result;
+     }
+ 
+     void ReleaseSurface(JNIEnv *env) {
+@@ -275,7 +331,13 @@ struct JniContext {
+     jmethodID init_method{};
+ 
+     AVCodecContext *codecContext{};
++    // Several decoder instances sharing the work (VC-1); then owns codecContext.
++    std::unique_ptr<SplitDecoder> split;
+     std::deque<AVFrame *> pendingFrames;
++    int64_t packetsSent = 0;
++    int64_t framesReceived = 0;
++    int64_t lostBaseline = 0;
++    bool countingLost = false;
+     // Decoding and rendering run on different threads.
+     ScaleContext renderContext;
+     ScaleContext yuvContext;
+@@ -287,40 +349,70 @@ struct JniContext {
+     bool connected_as_cpu = false;
+ };
+ 
+-JniContext *createVideoContext(JNIEnv *env,
+-                               AVCodec *codec,
+-                               jbyteArray extraData,
+-                               jint threads) {
+-    auto jniContext = std::make_unique<JniContext>();
+-
++// Allocates and opens a decoder context; returns nullptr on failure.
++static AVCodecContext *openVideoContext(const AVCodec *codec, const uint8_t *extraData,
++                                        int extraDataSize, int threads) {
+     AVCodecContext *codecContext = avcodec_alloc_context3(codec);
+     if (!codecContext) {
+         LOGE("Failed to allocate context.");
+         return nullptr;
+     }
+-
+-    jniContext->codecContext = codecContext;
+-
+     if (extraData) {
+-        jsize size = env->GetArrayLength(extraData);
+-        codecContext->extradata_size = size;
+-        codecContext->extradata = (uint8_t *) av_mallocz(size + AV_INPUT_BUFFER_PADDING_SIZE);
++        codecContext->extradata_size = extraDataSize;
++        codecContext->extradata = (uint8_t *) av_mallocz(extraDataSize + AV_INPUT_BUFFER_PADDING_SIZE);
+         if (!codecContext->extradata) {
+             LOGE("Failed to allocate extradata.");
++            releaseContext(codecContext);
+             return nullptr;
+         }
+-        env->GetByteArrayRegion(extraData, 0, size, (jbyte *) codecContext->extradata);
++        memcpy(codecContext->extradata, extraData, extraDataSize);
+     }
+ 
+     codecContext->thread_count = threads;
+     // Keep dav1d's frame threading enabled. DrainingDecoder handles delayed output
+     // and drains every frame at EOS instead of forcing one frame per input.
+     codecContext->err_recognition = AV_EF_IGNORE_ERR;
++    // VC-1 is too slow for real time on weak CPUs: skip the loop filter of B
++    // frames (never references, so no drift; needs nfvid's FFmpeg patch).
++    if (codec->id == AV_CODEC_ID_VC1) codecContext->skip_loop_filter = AVDISCARD_NONREF;
+     int result = avcodec_open2(codecContext, codec, nullptr);
+     if (result < 0) {
+         logError("avcodec_open2", result);
++        releaseContext(codecContext);
+         return nullptr;
+     }
++    return codecContext;
++}
++
++JniContext *createVideoContext(JNIEnv *env,
++                               AVCodec *codec,
++                               jbyteArray extraData,
++                               jint threads) {
++    auto jniContext = std::make_unique<JniContext>();
++
++    std::vector<uint8_t> extraDataBytes;
++    if (extraData) {
++        extraDataBytes.resize(env->GetArrayLength(extraData));
++        env->GetByteArrayRegion(extraData, 0, extraDataBytes.size(),
++                                reinterpret_cast<jbyte *>(extraDataBytes.data()));
++    }
++    const uint8_t *extraDataPointer = extraData ? extraDataBytes.data() : nullptr;
++    const int extraDataSize = static_cast<int>(extraDataBytes.size());
++
++    // FFmpeg's VC-1 decoder is single threaded: two instances share the B frames
++    // (SplitDecoder; three were slower on a 4-core Cortex-A73).
++    const int instances = codec->id == AV_CODEC_ID_VC1 && threads >= 2 ? 2 : 1;
++    jniContext->codecContext = openVideoContext(codec, extraDataPointer, extraDataSize, threads);
++    if (!jniContext->codecContext) return nullptr;
++    if (instances > 1) {
++        std::vector<AVCodecContext *> contexts{jniContext->codecContext};
++        for (int i = 1; i < instances; i++) {
++            AVCodecContext *helper = openVideoContext(codec, extraDataPointer, extraDataSize, threads);
++            if (!helper) break;
++            contexts.push_back(helper);
++        }
++        if (contexts.size() > 1) jniContext->split = std::make_unique<SplitDecoder>(contexts);
++    }
+ 
+     // Populate JNI References.
+     jclass outputBufferClass = env->FindClass("androidx/media3/decoder/VideoDecoderOutputBuffer");
+@@ -362,11 +454,24 @@ Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpe
+         return 0L;
+     }
+ 
+-    jniContext->ClearPendingFrames();
+-    avcodec_flush_buffers(context);
++    jniContext->Flush();
+     return (jlong) jniContext;
+ }
+ 
++extern "C"
++JNIEXPORT void JNICALL
++Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpegSetSkipNonReferenceFrames(
++        JNIEnv *, jobject, jlong jContext, jboolean skip) {
++    reinterpret_cast<JniContext *>(jContext)->SetSkipNonReferenceFrames(skip);
++}
++
++extern "C"
++JNIEXPORT jlong JNICALL
++Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpegGetLostFrames(
++        JNIEnv *, jobject, jlong jContext) {
++    return reinterpret_cast<JniContext *>(jContext)->LostFrames();
++}
++
+ extern "C"
+ JNIEXPORT void JNICALL
+ Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpegRelease(JNIEnv *env, jobject thiz,
+@@ -449,7 +554,8 @@ Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpe
+                                                                                  jlong jContext,
+                                                                                  jobject encoded_data,
+                                                                                  jint length,
+-                                                                                 jlong input_time) {
++                                                                                 jlong input_time,
++                                                                                 jboolean key_frame) {
+     auto *const jniContext = reinterpret_cast<JniContext *>(jContext);
+ 
+     if (!encoded_data) return jniContext->SendPacket(nullptr);
+@@ -460,11 +566,21 @@ Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpe
+     }
+     memset(inputBuffer + length, 0, AV_INPUT_BUFFER_PADDING_SIZE);
+     AVPacket packet{};
+-    packet.dts = AV_NOPTS_VALUE;
+     packet.pos = -1;
+     packet.data = inputBuffer;
+     packet.size = length;
+-    packet.pts = input_time;
++    if (key_frame) packet.flags |= AV_PKT_FLAG_KEY;
++    if (jniContext->codecContext->codec_id == AV_CODEC_ID_VC1) {
++        // VC-1 only comes from Matroska's V_MS/VFW/FOURCC mode, whose block
++        // timestamps are in decoding order (dts): as pts, every reference frame
++        // would come out with an earlier time than the B frames shown before
++        // it, and be dropped as late. FFmpeg derives the display times.
++        packet.pts = AV_NOPTS_VALUE;
++        packet.dts = input_time;
++    } else {
++        packet.pts = input_time;
++        packet.dts = AV_NOPTS_VALUE;
++    }
+ 
+     // Queue input data.
+     int result = jniContext->SendPacket(&packet);
+@@ -495,7 +611,8 @@ Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpe
+         return VIDEO_DECODER_ERROR_OTHER;
+     }
+ 
+-    env->CallVoidMethod(output_buffer, jniContext->init_method, frame->pts, output_mode, nullptr);
++    const int64_t time = frame->pts != AV_NOPTS_VALUE ? frame->pts : frame->best_effort_timestamp;
++    env->CallVoidMethod(output_buffer, jniContext->init_method, time, output_mode, nullptr);
+     if (env->ExceptionCheck()) {
+         av_frame_free(&frame);
+         return VIDEO_DECODER_ERROR_OTHER;
+diff --git a/media3ext/src/main/cpp/split_decoder.h b/media3ext/src/main/cpp/split_decoder.h
+new file mode 100644
+index 0000000..6932aaf
+--- /dev/null
++++ b/media3ext/src/main/cpp/split_decoder.h
+@@ -0,0 +1,301 @@
++// Decodes a stream with B frames on several cores (nfvid, see PERFORMANCE.md, T9).
++//
++// FFmpeg decoders without threading (VC-1) use one core. B frames are never
++// references, so several decoder instances can share the work: every
++// instance decodes every reference frame (I/P), and each non-reference frame
++// is decoded by exactly one of them (FFmpeg skip_frame=noref on the others).
++// The main instance runs on the caller's thread, the others on their own
++// threads, and the frames are merged back per packet, in display order.
++// The output is the same as a single decoder's.
++#pragma once
++
++#include <algorithm>
++#include <atomic>
++#include <condition_variable>
++#include <cstdint>
++#include <deque>
++#include <map>
++#include <memory>
++#include <mutex>
++#include <pthread.h>
++#include <thread>
++#include <vector>
++
++extern "C" {
++#include <libavcodec/avcodec.h>
++}
++
++class SplitDecoder {
++public:
++    // How many packets a helper may fall behind the main decoder.
++    static constexpr int64_t kMaxLag = 4;
++
++    // Takes ownership of the opened contexts; contexts[0] is the main one.
++    explicit SplitDecoder(std::vector<AVCodecContext *> contexts) {
++        for (size_t i = 0; i < contexts.size(); i++) {
++            auto worker = std::make_unique<Worker>();
++            worker->context = contexts[i];
++            workers_.push_back(std::move(worker));
++        }
++        for (size_t i = 1; i < workers_.size(); i++) {
++            Worker *worker = workers_[i].get();
++            worker->thread = std::thread([this, worker] { Run(worker); });
++        }
++    }
++
++    ~SplitDecoder() {
++        {
++            std::lock_guard<std::mutex> lock(mutex_);
++            stopping_ = true;
++        }
++        changed_.notify_all();
++        for (auto &worker : workers_) {
++            if (worker->thread.joinable()) worker->thread.join();
++        }
++        ClearOutput();
++        for (auto &worker : workers_) {
++            for (auto &job : worker->jobs) av_packet_free(&job.packet);
++            avcodec_free_context(&worker->context);
++        }
++    }
++
++    AVCodecContext *main_context() const { return workers_[0]->context; }
++
++    // Sends a packet (nullptr: end of stream). Returns 0 or a negative AVERROR from the
++    // main decoder. Blocks while a helper is more than kMaxLag packets behind.
++    int Send(const AVPacket *packet) {
++        const int64_t index = next_index_++;
++        const size_t count = workers_.size();
++        // Packets not marked as keyframes are probably non-reference frames: deal them out.
++        // This only balances the load; correctness doesn't depend on the flags.
++        size_t owner = 0;
++        if (packet && !(packet->flags & AV_PKT_FLAG_KEY)) owner = (non_key_count_++) % count;
++        const bool skip_all = skip_non_ref_.load();
++        if (!packet) {
++            std::lock_guard<std::mutex> lock(mutex_);
++            draining_index_ = index;
++        }
++
++        for (size_t i = 1; i < count; i++) {
++            AVPacket *copy = nullptr;
++            if (packet) {
++                copy = av_packet_alloc();
++                if (!copy || av_packet_ref(copy, packet) < 0) {
++                    av_packet_free(&copy);
++                    return AVERROR(ENOMEM);
++                }
++            }
++            std::lock_guard<std::mutex> lock(mutex_);
++            workers_[i]->jobs.push_back({copy, index, skip_all || owner != i, packet == nullptr});
++        }
++        changed_.notify_all();
++
++        Worker *main = workers_[0].get();
++        main->context->skip_frame = skip_all || owner != 0 ? AVDISCARD_NONREF : AVDISCARD_DEFAULT;
++        const int result = Decode(main, packet, index, /* keep_reference_frames= */ true);
++
++        std::unique_lock<std::mutex> lock(mutex_);
++        changed_.wait(lock, [&] {
++            if (stopping_) return true;
++            for (size_t i = 1; i < count; i++) {
++                if (workers_[i]->done < (packet ? index - kMaxLag : index)) return false;
++            }
++            return true;
++        });
++        Merge();
++        return result;
++    }
++
++    // Returns 0 with a frame, AVERROR(EAGAIN) or AVERROR_EOF (after end of stream).
++    int Receive(AVFrame **frame) {
++        std::lock_guard<std::mutex> lock(mutex_);
++        if (!ready_.empty()) {
++            *frame = ready_.front();
++            ready_.pop_front();
++            return 0;
++        }
++        return eof_ ? AVERROR_EOF : AVERROR(EAGAIN);
++    }
++
++    void Flush() {
++        std::unique_lock<std::mutex> lock(mutex_);
++        for (size_t i = 1; i < workers_.size(); i++) {
++            for (auto &job : workers_[i]->jobs) av_packet_free(&job.packet);
++            workers_[i]->jobs.clear();
++        }
++        // Helpers finish the packet they are decoding before their context is flushed.
++        changed_.wait(lock, [&] {
++            for (size_t i = 1; i < workers_.size(); i++) {
++                if (workers_[i]->busy) return false;
++            }
++            return true;
++        });
++        for (auto &worker : workers_) {
++            avcodec_flush_buffers(worker->context);
++            worker->done = -1;
++        }
++        lock.unlock();
++        ClearOutput();
++        next_index_ = 0;
++        merged_index_ = -1;
++        non_key_count_ = 0;
++        eof_ = false;
++        packets_merged_ = 0;
++        frames_merged_ = 0;
++        lost_baseline_ = 0;
++        counting_lost_ = false;
++    }
++
++    // Skips all non-reference frames (to catch up when decoding is too slow).
++    void SetSkipNonReferenceFrames(bool skip) { skip_non_ref_ = skip; }
++
++    // Packets that produced no frame (skipped or undecodable) since the last flush.
++    int64_t LostFrames() {
++        std::lock_guard<std::mutex> lock(mutex_);
++        if (!counting_lost_) return 0;
++        const int64_t lost = packets_merged_ - frames_merged_ -
++                main_context()->has_b_frames - lost_baseline_;
++        return lost > 0 ? lost : 0;
++    }
++
++private:
++    struct Job {
++        AVPacket *packet;  // nullptr with end_of_stream
++        int64_t index;
++        bool skip_non_ref;
++        bool end_of_stream;
++    };
++
++    struct Worker {
++        AVCodecContext *context = nullptr;
++        std::thread thread;
++        std::deque<Job> jobs;
++        bool busy = false;
++        int64_t done = -1;  // Index of the last packet decoded.
++        // Frames per packet index; helpers keep only the non-reference frames they own.
++        std::map<int64_t, std::vector<AVFrame *>> output;
++    };
++
++    void Run(Worker *worker) {
++        pthread_setname_np(pthread_self(), "SplitDecoder");
++        for (;;) {
++            Job job{};
++            {
++                std::unique_lock<std::mutex> lock(mutex_);
++                changed_.wait(lock, [&] { return stopping_ || !worker->jobs.empty(); });
++                if (stopping_) return;
++                job = worker->jobs.front();
++                worker->jobs.pop_front();
++                worker->busy = true;
++            }
++            worker->context->skip_frame = job.skip_non_ref ? AVDISCARD_NONREF : AVDISCARD_DEFAULT;
++            Decode(worker, job.packet, job.index, /* keep_reference_frames= */ false);
++            av_packet_free(&job.packet);
++            {
++                std::lock_guard<std::mutex> lock(mutex_);
++                worker->busy = false;
++                worker->done = job.index;
++            }
++            changed_.notify_all();
++        }
++    }
++
++    // Decodes one packet and collects the frames it releases under its index.
++    int Decode(Worker *worker, const AVPacket *packet, int64_t index, bool keep_reference_frames) {
++        int result = avcodec_send_packet(worker->context, packet);
++        if (result < 0 && result != AVERROR_EOF) {
++            // The frame is lost (and counted as such); keep decoding the stream.
++            if (worker == workers_[0].get()) return result;
++            return 0;
++        }
++        std::vector<AVFrame *> frames;
++        for (;;) {
++            AVFrame *frame = av_frame_alloc();
++            if (!frame) break;
++            if (avcodec_receive_frame(worker->context, frame) < 0) {
++                av_frame_free(&frame);
++                break;
++            }
++            const bool reference = frame->pict_type != AV_PICTURE_TYPE_B &&
++                    frame->pict_type != AV_PICTURE_TYPE_BI;
++            if (reference && !keep_reference_frames) {
++                av_frame_free(&frame);
++                continue;
++            }
++            frames.push_back(frame);
++        }
++        if (!frames.empty()) {
++            std::lock_guard<std::mutex> lock(mutex_);
++            auto &slot = worker->output[index];
++            slot.insert(slot.end(), frames.begin(), frames.end());
++        }
++        return 0;
++    }
++
++    static int64_t Time(const AVFrame *frame) {
++        return frame->pts != AV_NOPTS_VALUE ? frame->pts : frame->best_effort_timestamp;
++    }
++
++    // Moves the frames of packets every decoder is done with to ready_. Needs mutex_.
++    void Merge() {
++        int64_t complete = workers_[0]->done = next_index_ - 1;
++        for (size_t i = 1; i < workers_.size(); i++) complete = std::min(complete, workers_[i]->done);
++        for (int64_t index = merged_index_ + 1; index <= complete; index++) {
++            std::vector<AVFrame *> frames;
++            for (auto &worker : workers_) {
++                auto it = worker->output.find(index);
++                if (it == worker->output.end()) continue;
++                frames.insert(frames.end(), it->second.begin(), it->second.end());
++                worker->output.erase(it);
++            }
++            std::stable_sort(frames.begin(), frames.end(),
++                             [](const AVFrame *a, const AVFrame *b) { return Time(a) < Time(b); });
++            packets_merged_++;
++            for (AVFrame *frame : frames) {
++                ready_.push_back(frame);
++                frames_merged_++;
++                if (!counting_lost_) {
++                    // Packets before the first frame after a flush (e.g. the leading B frames
++                    // of an open GOP after a seek) are expected to produce nothing.
++                    counting_lost_ = true;
++                    lost_baseline_ = packets_merged_ - frames_merged_ - main_context()->has_b_frames;
++                }
++            }
++            merged_index_ = index;
++        }
++        // End of stream: the last packet is the drain request.
++        if (complete >= 0 && complete == next_index_ - 1 && draining_index_ == complete) eof_ = true;
++    }
++
++    void ClearOutput() {
++        std::lock_guard<std::mutex> lock(mutex_);
++        for (auto &worker : workers_) {
++            for (auto &entry : worker->output) {
++                for (AVFrame *frame : entry.second) av_frame_free(&frame);
++            }
++            worker->output.clear();
++        }
++        for (AVFrame *frame : ready_) av_frame_free(&frame);
++        ready_.clear();
++        draining_index_ = -1;
++    }
++
++    std::vector<std::unique_ptr<Worker>> workers_;
++    std::mutex mutex_;
++    std::condition_variable changed_;
++    bool stopping_ = false;
++    std::atomic<bool> skip_non_ref_{false};
++
++    // Owned by the caller's thread, except where noted.
++    int64_t next_index_ = 0;
++    int64_t non_key_count_ = 0;
++    // Guarded by mutex_:
++    int64_t merged_index_ = -1;
++    int64_t draining_index_ = -1;
++    bool eof_ = false;
++    std::deque<AVFrame *> ready_;
++    int64_t packets_merged_ = 0;
++    int64_t frames_merged_ = 0;
++    int64_t lost_baseline_ = 0;
++    bool counting_lost_ = false;
++};
 diff --git a/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegLibrary.java b/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegLibrary.java
 index 24e4efe..e856d01 100644
 --- a/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegLibrary.java
@@ -77,10 +684,24 @@ index 24e4efe..e856d01 100644
        case MimeTypes.APPLICATION_VOBSUB -> "dvdsub";
        case MimeTypes.APPLICATION_DVBSUBS -> "dvbsub";
 diff --git a/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegVideoDecoder.java b/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegVideoDecoder.java
-index e8c4ba5..c65534a 100644
+index e8c4ba5..ae4ed91 100644
 --- a/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegVideoDecoder.java
 +++ b/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegVideoDecoder.java
-@@ -92,7 +92,9 @@ final class FfmpegVideoDecoder extends
+@@ -46,6 +46,13 @@ final class FfmpegVideoDecoder extends
+     @C.VideoOutputMode
+     private volatile int outputMode;
+ 
++    private volatile boolean skipNonReferenceFrames;
++    private boolean appliedSkipNonReferenceFrames;
++    /** Packets that produced no frame (skipped or undecodable) since the last reset. */
++    private volatile long lostFrames;
++    /** Timestamp of the newest decoded frame, to tell how far decoding is ahead of playback. */
++    private volatile long lastOutputTimeUs = C.TIME_UNSET;
++
+     /**
+      * Creates a Ffmpeg video Decoder.
+      *
+@@ -92,7 +99,9 @@ final class FfmpegVideoDecoder extends
                  System.arraycopy(pps, 0, extraData, sps.length, pps.length);
                  return extraData;
              }
@@ -91,6 +712,211 @@ index e8c4ba5..c65534a 100644
                  return initializationData.get(0);
              }
              default -> {
+@@ -116,6 +125,28 @@ final class FfmpegVideoDecoder extends
+         this.outputMode = outputMode;
+     }
+ 
++    public boolean isVc1() {
++        return MimeTypes.VIDEO_VC1.equals(format.sampleMimeType);
++    }
++
++    /** Whether to skip decoding non-reference frames, to catch up when decoding is too slow. */
++    public void setSkipNonReferenceFrames(boolean skip) {
++        skipNonReferenceFrames = skip;
++    }
++
++    public boolean isSkippingNonReferenceFrames() {
++        return skipNonReferenceFrames;
++    }
++
++    /** The number of packets that produced no frame since the decoder was created or flushed. */
++    public long getLostFrames() {
++        return lostFrames;
++    }
++
++    public long getLastOutputTimeUs() {
++        return lastOutputTimeUs;
++    }
++
+     @Override
+     protected DecoderInputBuffer createInputBuffer() {
+         return new DecoderInputBuffer(DecoderInputBuffer.BUFFER_REPLACEMENT_MODE_DIRECT, FfmpegLibrary.getInputBufferPaddingSize());
+@@ -154,17 +185,23 @@ final class FfmpegVideoDecoder extends
+             throws FfmpegDecoderException {
+         if (reset) {
+             nativeContext = ffmpegReset(nativeContext);
++            lastOutputTimeUs = C.TIME_UNSET;
+             draining = false;
+             firstSamplePending = false;
+             if (nativeContext == 0) {
+                 throw new FfmpegDecoderException("Error resetting (see logcat).");
+             }
+         }
++        if (skipNonReferenceFrames != appliedSkipNonReferenceFrames) {
++            appliedSkipNonReferenceFrames = skipNonReferenceFrames;
++            ffmpegSetSkipNonReferenceFrames(nativeContext, appliedSkipNonReferenceFrames);
++        }
+         firstSamplePending |= inputBuffer.isFirstSample();
+         if (!draining) {
+             ByteBuffer inputData = inputBuffer.isEndOfStream() ? null : Util.castNonNull(inputBuffer.data);
+             int inputSize = inputData == null ? 0 : inputData.limit();
+-            int result = ffmpegSendPacket(nativeContext, inputData, inputSize, inputBuffer.timeUs);
++            int result = ffmpegSendPacket(nativeContext, inputData, inputSize, inputBuffer.timeUs,
++                    inputBuffer.isKeyFrame());
+             if (result == VIDEO_DECODER_ERROR_INVALID_DATA) return false;
+             if (result != VIDEO_DECODER_SUCCESS) {
+                 throw new FfmpegDecoderException("ffmpegSendPacket error (see logcat).");
+@@ -173,6 +210,7 @@ final class FfmpegVideoDecoder extends
+         }
+ 
+         int result = ffmpegReceiveFrame(nativeContext, outputMode, outputBuffer, rotationDegrees);
++        lostFrames = ffmpegGetLostFrames(nativeContext);
+         if (result == VIDEO_DECODER_TRY_AGAIN) {
+             if (draining) throw new FfmpegDecoderException("Decoder requested input after EOS.");
+             return false;
+@@ -187,6 +225,7 @@ final class FfmpegVideoDecoder extends
+         }
+         // A delayed frame belongs to an earlier sample. Filter using its decoded PTS,
+         // not the timestamp (or EOS marker) of the input which made it available.
++        lastOutputTimeUs = outputBuffer.timeUs;
+         outputBuffer.format = format;
+         if (firstSamplePending) {
+             outputBuffer.addFlag(C.BUFFER_FLAG_FIRST_SAMPLE);
+@@ -235,6 +274,10 @@ final class FfmpegVideoDecoder extends
+ 
+     private native long ffmpegReset(long context);
+ 
++    private native void ffmpegSetSkipNonReferenceFrames(long context, boolean skip);
++
++    private native long ffmpegGetLostFrames(long context);
++
+     private native void ffmpegRelease(long context);
+ 
+     private native void ffmpegReleaseFrame(long frame);
+@@ -254,7 +297,7 @@ final class FfmpegVideoDecoder extends
+      * error occurred.
+      */
+     private native int ffmpegSendPacket(long context, @Nullable ByteBuffer encodedData, int length,
+-                                        long inputTime);
++                                        long inputTime, boolean keyFrame);
+ 
+     /**
+      * Gets the decoded frame.
+diff --git a/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegVideoRenderer.java b/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegVideoRenderer.java
+index 6aa18bf..2d75289 100644
+--- a/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegVideoRenderer.java
++++ b/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegVideoRenderer.java
+@@ -3,6 +3,7 @@ package io.github.anilbeesetti.nextlib.media3ext.ffdecoder;
+ import static java.lang.Runtime.getRuntime;
+ 
+ import android.os.Handler;
++import android.util.Log;
+ import android.view.Surface;
+ import androidx.annotation.Nullable;
+ import androidx.media3.common.C;
+@@ -16,6 +17,7 @@ import androidx.media3.decoder.Decoder;
+ import androidx.media3.decoder.DecoderException;
+ import androidx.media3.decoder.DecoderInputBuffer;
+ import androidx.media3.decoder.VideoDecoderOutputBuffer;
++import androidx.media3.exoplayer.ExoPlaybackException;
+ import androidx.media3.exoplayer.RendererCapabilities;
+ import androidx.media3.exoplayer.video.DecoderVideoRenderer;
+ import androidx.media3.exoplayer.video.VideoRendererEventListener;
+@@ -26,8 +28,13 @@ public final class FfmpegVideoRenderer extends DecoderVideoRenderer {
+ 
+     private static final String TAG = "FfmpegVideoRenderer";
+ 
+-    private static final int DEFAULT_NUM_OF_INPUT_BUFFERS = 4;
+-    private static final int DEFAULT_NUM_OF_OUTPUT_BUFFERS = 4;
++    /** Start skipping non-reference frames once output arrives this late. */
++    private static final long SKIP_NON_REF_LATE_US = -20_000;
++    /** Stop skipping once the decoder is this far ahead of playback again. */
++    private static final long SKIP_NON_REF_RECOVERED_LEAD_US = 500_000;
++
++    private static final int DEFAULT_NUM_OF_INPUT_BUFFERS = 16;
++    private static final int DEFAULT_NUM_OF_OUTPUT_BUFFERS = 16;
+     /* Default size based on 720p resolution video compressed by a factor of two. */
+     private static final int DEFAULT_INPUT_BUFFER_SIZE =
+             Util.ceilDivide(1280, 64) * Util.ceilDivide(720, 64) * (64 * 64 * 3 / 2) / 2;
+@@ -43,6 +50,8 @@ public final class FfmpegVideoRenderer extends DecoderVideoRenderer {
+     private final int threads;
+ 
+     @Nullable private FfmpegVideoDecoder decoder;
++    private long reportedLostFrames;
++    private long positionUs;
+ 
+     /**
+      * Creates a new instance.
+@@ -142,10 +151,69 @@ public final class FfmpegVideoRenderer extends DecoderVideoRenderer {
+         int initialInputBufferSize = format.maxInputSize != Format.NO_VALUE ? format.maxInputSize : DEFAULT_INPUT_BUFFER_SIZE;
+         FfmpegVideoDecoder decoder = new FfmpegVideoDecoder(numInputBuffers, numOutputBuffers, initialInputBufferSize, threads, format);
+         this.decoder = decoder;
++        reportedLostFrames = 0;
+         TraceUtil.endSection();
+         return decoder;
+     }
+ 
++    /**
++     * When the decoder falls behind, it skips decoding non-reference (B) frames until it is ahead
++     * again: this catches up without corrupting reference frames, unlike dropping input up to a
++     * keyframe, which also throws away decoded work.
++     */
++    @Override
++    public void render(long positionUs, long elapsedRealtimeUs) throws ExoPlaybackException {
++        this.positionUs = positionUs;
++        super.render(positionUs, elapsedRealtimeUs);
++    }
++
++    @Override
++    protected boolean shouldDropOutputBuffer(long earlyUs, long elapsedRealtimeUs) {
++        FfmpegVideoDecoder decoder = this.decoder;
++        if (decoder != null) {
++            if (earlyUs < SKIP_NON_REF_LATE_US && !decoder.isSkippingNonReferenceFrames()) {
++                Log.w(TAG, "Decoding is " + (-earlyUs / 1000) + " ms late: skipping non-reference frames");
++                decoder.setSkipNonReferenceFrames(true);
++            } else if (decoder.isSkippingNonReferenceFrames()
++                    && decoder.getLastOutputTimeUs() != C.TIME_UNSET
++                    && decoder.getLastOutputTimeUs() - positionUs > SKIP_NON_REF_RECOVERED_LEAD_US) {
++                Log.i(TAG, "Decoding caught up: decoding all frames again");
++                decoder.setSkipNonReferenceFrames(false);
++            }
++            reportLostFrames(decoder);
++        }
++        return super.shouldDropOutputBuffer(earlyUs, elapsedRealtimeUs);
++    }
++
++    /**
++     * Matroska VC-1 (V_MS/VFW/FOURCC) marks P frames as keyframes too: input dropped up to such
++     * a "keyframe" would continue decoding without its reference frame. Skipping non-reference
++     * frames (above) is the way to catch up there.
++     */
++    @Override
++    protected boolean shouldDropBuffersToKeyframe(long earlyUs, long elapsedRealtimeUs) {
++        FfmpegVideoDecoder decoder = this.decoder;
++        if (decoder != null && decoder.isVc1()) return false;
++        return super.shouldDropBuffersToKeyframe(earlyUs, elapsedRealtimeUs);
++    }
++
++    @Override
++    protected void onPositionReset(long positionUs, boolean joining, boolean sampleStreamIsResetToKeyFrame)
++            throws ExoPlaybackException {
++        super.onPositionReset(positionUs, joining, sampleStreamIsResetToKeyFrame);
++        // A seek starts over: decode everything until decoding is late again.
++        if (decoder != null) decoder.setSkipNonReferenceFrames(false);
++    }
++
++    /** Frames the decoder skipped or could not decode count as dropped, so they get reported. */
++    private void reportLostFrames(FfmpegVideoDecoder decoder) {
++        long lost = decoder.getLostFrames();
++        if (lost > reportedLostFrames) {
++            updateDroppedBufferCounters(0, (int) (lost - reportedLostFrames));
++        }
++        reportedLostFrames = lost;
++    }
++
+     @Override
+     protected void setDecoderOutputMode(@C.VideoOutputMode int outputMode) {
+         if (decoder != null) {
 diff --git a/mediainfo/build.gradle.kts b/mediainfo/build.gradle.kts
 index decf7a1..ef05a38 100644
 --- a/mediainfo/build.gradle.kts

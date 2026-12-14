@@ -1,0 +1,44 @@
+VC-1: let skip_loop_filter >= noref skip the loop filter of B frames.
+
+B frames are never references, so this cannot drift. Saves ~8 ms per
+1080i frame on the Cortex-A73 TV (see PERFORMANCE.md, T1).
+
+--- a/libavcodec/vc1_block.c
++++ b/libavcodec/vc1_block.c
+@@ -2839,6 +2839,7 @@
+ static void vc1_decode_b_blocks(VC1Context *v)
+ {
+     MpegEncContext *s = &v->s;
++    int apply_loop_filter;
+ 
+     /* select coding mode used for VLC tables selection */
+     switch (v->c_ac_table_index) {
+@@ -2865,6 +2866,9 @@
+         break;
+     }
+ 
++    /* B frames are never used as references, so skipping their loop filter
++     * cannot propagate into other frames. */
++    apply_loop_filter = v->loop_filter && !(s->avctx->skip_loop_filter >= AVDISCARD_NONREF);
+     s->first_slice_line = 1;
+     for (s->mb_y = s->start_mb_y; s->mb_y < s->end_mb_y; s->mb_y++) {
+         s->mb_x = 0;
+@@ -2880,15 +2884,15 @@
+ 
+             if (v->fcm == ILACE_FIELD) {
+                 vc1_decode_b_mb_intfi(v);
+-                if (v->loop_filter)
++                if (apply_loop_filter)
+                     ff_vc1_b_intfi_loop_filter(v);
+             } else if (v->fcm == ILACE_FRAME) {
+                 vc1_decode_b_mb_intfr(v);
+-                if (v->loop_filter)
++                if (apply_loop_filter)
+                     ff_vc1_p_intfr_loop_filter(v);
+             } else {
+                 vc1_decode_b_mb(v);
+-                if (v->loop_filter)
++                if (apply_loop_filter)
+                     ff_vc1_i_loop_filter(v);
+             }
+             if (get_bits_left(&v->gb) < 0 || get_bits_count(&v->gb) < 0) {
