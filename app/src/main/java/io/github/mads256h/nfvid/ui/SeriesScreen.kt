@@ -34,7 +34,6 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
@@ -43,9 +42,6 @@ import androidx.tv.material3.ListItem
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
-import coil3.compose.AsyncImage
-import coil3.request.ImageRequest
-import coil3.request.crossfade
 import io.github.mads256h.nfvid.browse.BrowseException
 import io.github.mads256h.nfvid.library.Episode
 import io.github.mads256h.nfvid.library.LibraryFolder
@@ -342,12 +338,7 @@ internal fun Still(url: HttpUrl?, modifier: Modifier = Modifier) {
             .background(MaterialTheme.colorScheme.surfaceVariant),
     ) {
         if (url != null) {
-            AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current).data(url.toString()).crossfade(true).build(),
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
+            Artwork(url, contentDescription = null, modifier = Modifier.fillMaxSize())
         }
     }
 }

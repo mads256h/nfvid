@@ -560,12 +560,7 @@ internal fun Poster(url: HttpUrl?, title: String, modifier: Modifier = Modifier)
             modifier = Modifier.padding(8.dp),
         )
         if (url != null) {
-            AsyncImage(
-                model = ImageRequest.Builder(LocalContext.current).data(url.toString()).crossfade(true).build(),
-                contentDescription = title,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize(),
-            )
+            Artwork(url, contentDescription = title, modifier = Modifier.fillMaxSize())
         }
     }
 }
