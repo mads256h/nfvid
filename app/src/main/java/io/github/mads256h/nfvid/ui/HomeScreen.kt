@@ -16,6 +16,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.onSizeChanged
@@ -27,6 +28,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Tab
 import androidx.tv.material3.TabRow
 import androidx.tv.material3.Text
+import io.github.mads256h.nfvid.arr.ArrRepository
 import io.github.mads256h.nfvid.data.MediaSource
 import io.github.mads256h.nfvid.data.SourceRepository
 import io.github.mads256h.nfvid.data.WatchHistory
@@ -37,7 +39,9 @@ import io.github.mads256h.nfvid.library.LibraryFolder
 import io.github.mads256h.nfvid.library.LibraryRepository
 import okhttp3.HttpUrl
 
-enum class HomeTab(val label: String) { Movies("Movies"), Series("Series"), Files("Files") }
+enum class HomeTab(val label: String) {
+    Movies("Movies"), Series("Series"), Search("Search"), Downloads("Downloads"), Files("Files"),
+}
 
 private sealed interface HomeState {
     data class Loading(val done: Int, val total: Int) : HomeState
@@ -46,8 +50,9 @@ private sealed interface HomeState {
 
 /**
  * The start screen: the movies and the series of all sources, each as one
- * poster grid, and "Files" with the sources themselves (plain file lists),
- * adding a source and the settings. Cached listings are shown at once and
+ * poster grid, searching Sonarr / Radarr, their download queue, and "Files"
+ * with the sources themselves (plain file lists), adding a source and the
+ * settings. Cached listings are shown at once and
  * refreshed in the background.
  */
 @Composable
@@ -55,6 +60,7 @@ fun HomeScreen(
     sources: SourceRepository,
     home: HomeLibrary,
     library: LibraryRepository,
+    arr: ArrRepository,
     history: WatchHistory,
     onOpenSource: (MediaSource) -> Unit,
     onAddSource: () -> Unit,
@@ -88,6 +94,8 @@ fun HomeScreen(
     val moviesFocus = rememberListFocus(ready = false)
     val seriesFocus = rememberListFocus(ready = false)
     val filesFocus = rememberListFocus(ready = tab == HomeTab.Files && !tabsFocused && sourceList != null)
+    val searchFocus = rememberListFocus(ready = false)
+    val downloadsFocus = rememberListFocus(ready = false)
 
     // The tabs are drawn once, over the tab's contents (which leave room for
     // them): recreating them when the layout below changes would lose focus.
@@ -98,11 +106,12 @@ fun HomeScreen(
     val folders = when (tab) {
         HomeTab.Movies -> content?.movies
         HomeTab.Series -> content?.series
-        HomeTab.Files -> null
+        HomeTab.Search, HomeTab.Downloads, HomeTab.Files -> null
     }
     Box(Modifier.fillMaxSize()) {
         HomeTabContent(
-            tab, folders, sourceList, state, header, library, history, sources,
+            tab, folders, sourceList, state, header, library, history, sources, arr, content,
+            searchFocus, downloadsFocus,
             if (tab == HomeTab.Movies) moviesFocus else seriesFocus, filesFocus, tabsFocused, tabRequester,
             onOpenSource, onAddSource, onSettings, onOpenMovie, onOpenSeries, onOpenCollection, onOpenInfo, onOpenFolder,
         )
@@ -114,7 +123,11 @@ fun HomeScreen(
         ) {
             TabRow(
                 selectedTabIndex = tab.ordinal,
-                modifier = Modifier.onFocusChanged { tabsFocused = it.hasFocus },
+                // Entering the tabs (e.g. Up from a full-width row, whose nearest tab
+                // may be another one) goes back to the current tab: focusing a tab selects it.
+                modifier = Modifier
+                    .onFocusChanged { tabsFocused = it.hasFocus }
+                    .focusRestorer(tabRequester),
             ) {
                 HomeTab.entries.forEach { entry ->
                     Tab(
@@ -150,6 +163,10 @@ private fun HomeTabContent(
     library: LibraryRepository,
     history: WatchHistory,
     sources: SourceRepository,
+    arr: ArrRepository,
+    content: HomeContent?,
+    searchFocus: ListFocus,
+    downloadsFocus: ListFocus,
     gridFocus: ListFocus,
     filesFocus: ListFocus,
     tabsFocused: Boolean,
@@ -187,6 +204,9 @@ private fun HomeTabContent(
         header()
         val list = sourceList
         when {
+            tab == HomeTab.Search ->
+                SearchTab(arr, content, searchFocus, !tabsFocused, onOpenMovie, onOpenSeries, onSettings)
+            tab == HomeTab.Downloads -> DownloadsTab(arr, downloadsFocus, !tabsFocused, onSettings)
             tab == HomeTab.Files -> if (list != null) {
                 SourcesList(sources, list, filesFocus, onOpenSource, onAddSource, onSettings)
             }

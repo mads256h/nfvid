@@ -1,6 +1,7 @@
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 android {
@@ -61,6 +62,8 @@ dependencies {
     // caches, loaded through our OkHttpClient.
     implementation(libs.coil.compose)
     implementation(libs.coil.network.okhttp)
+    // Sonarr / Radarr API (JSON); compile-time serializers, no reflection.
+    implementation(libs.kotlinx.serialization.json)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)

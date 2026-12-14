@@ -1,0 +1,515 @@
+{
+ "page": 1,
+ "pageSize": 500,
+ "totalRecords": 4,
+ "records": [
+  {
+   "seriesId": 24,
+   "episodeId": 7056,
+   "seasonNumber": 14,
+   "series": {
+    "title": "South Park",
+    "year": 1997,
+    "images": [
+     {
+      "coverType": "banner",
+      "remoteUrl": "https://artworks.thetvdb.com/banners/graphical/75897-g7.jpg"
+     },
+     {
+      "coverType": "poster",
+      "remoteUrl": "https://artworks.thetvdb.com/banners/posters/75897-5.jpg"
+     },
+     {
+      "coverType": "fanart",
+      "remoteUrl": "https://artworks.thetvdb.com/banners/fanart/original/75897-43.jpg"
+     },
+     {
+      "coverType": "clearlogo",
+      "remoteUrl": "https://artworks.thetvdb.com/banners/v4/series/75897/clearlogo/688f0949ebc1e.png"
+     }
+    ]
+   },
+   "episode": {
+    "seasonNumber": 14,
+    "episodeNumber": 1,
+    "title": "Sexual Healing"
+   },
+   "languages": [
+    {
+     "id": 1,
+     "name": "English"
+    }
+   ],
+   "quality": {
+    "quality": {
+     "id": 18,
+     "name": "WEBDL-2160p",
+     "source": "web",
+     "resolution": 2160
+    },
+    "revision": {
+     "version": 1,
+     "real": 0,
+     "isRepack": false
+    }
+   },
+   "customFormats": [],
+   "customFormatScore": 0,
+   "size": 23712559644,
+   "title": "South.Park.S14.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC",
+   "added": "2026-09-22T11:01:43Z",
+   "status": "completed",
+   "trackedDownloadStatus": "warning",
+   "trackedDownloadState": "importBlocked",
+   "statusMessages": [
+    {
+     "title": "One or more episodes expected in this release were not imported or missing from the release",
+     "messages": []
+    },
+    {
+     "title": "South.Park.S14E01.Sexual.Healing.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.43"
+     ]
+    },
+    {
+     "title": "South.Park.S14E02.The.Tale.of.Scrotie.McBoogerballs.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.43"
+     ]
+    },
+    {
+     "title": "South.Park.S14E03.Medicinal.Fried.Chicken.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.43"
+     ]
+    },
+    {
+     "title": "South.Park.S14E04.You.Have.0.Friends.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.43"
+     ]
+    },
+    {
+     "title": "South.Park.S14E07.Crippled.Summer.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.43"
+     ]
+    },
+    {
+     "title": "South.Park.S14E08.Poor.and.Stupid.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.44"
+     ]
+    },
+    {
+     "title": "South.Park.S14E09.Its.A.Jersey.Thing.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.44"
+     ]
+    },
+    {
+     "title": "South.Park.S14E10.Insheeption.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.44"
+     ]
+    },
+    {
+     "title": "South.Park.S14E11.Coon.2.Hindsight.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.44"
+     ]
+    },
+    {
+     "title": "South.Park.S14E12.Mysterion.Rises.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.44"
+     ]
+    },
+    {
+     "title": "South.Park.S14E13.Coon.vs.Coon.&.Friends.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.44"
+     ]
+    },
+    {
+     "title": "South.Park.S14E14.Creme.Fraiche.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.44"
+     ]
+    }
+   ],
+   "downloadId": "845EAFC3A1BE719E0A544BADE39102B9C8AF4262",
+   "protocol": "torrent",
+   "downloadClient": "Transmission",
+   "downloadClientHasPostImportCategory": false,
+   "indexer": "seedpool (API) (Prowlarr)",
+   "outputPath": "/mnt/torrents/tv-sonarr/South.Park.S14.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC",
+   "episodeHasFile": true,
+   "sizeleft": 0,
+   "id": 637763026
+  },
+  {
+   "seriesId": 24,
+   "episodeId": 7057,
+   "seasonNumber": 14,
+   "series": {
+    "title": "South Park",
+    "year": 1997,
+    "images": [
+     {
+      "coverType": "banner",
+      "remoteUrl": "https://artworks.thetvdb.com/banners/graphical/75897-g7.jpg"
+     },
+     {
+      "coverType": "poster",
+      "remoteUrl": "https://artworks.thetvdb.com/banners/posters/75897-5.jpg"
+     },
+     {
+      "coverType": "fanart",
+      "remoteUrl": "https://artworks.thetvdb.com/banners/fanart/original/75897-43.jpg"
+     },
+     {
+      "coverType": "clearlogo",
+      "remoteUrl": "https://artworks.thetvdb.com/banners/v4/series/75897/clearlogo/688f0949ebc1e.png"
+     }
+    ]
+   },
+   "episode": {
+    "seasonNumber": 14,
+    "episodeNumber": 2,
+    "title": "The Tale of Scrotie McBoogerballs"
+   },
+   "languages": [
+    {
+     "id": 1,
+     "name": "English"
+    }
+   ],
+   "quality": {
+    "quality": {
+     "id": 18,
+     "name": "WEBDL-2160p",
+     "source": "web",
+     "resolution": 2160
+    },
+    "revision": {
+     "version": 1,
+     "real": 0,
+     "isRepack": false
+    }
+   },
+   "customFormats": [],
+   "customFormatScore": 0,
+   "size": 23712559644,
+   "title": "South.Park.S14.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC",
+   "added": "2026-09-22T11:01:43Z",
+   "status": "completed",
+   "trackedDownloadStatus": "warning",
+   "trackedDownloadState": "importBlocked",
+   "statusMessages": [
+    {
+     "title": "One or more episodes expected in this release were not imported or missing from the release",
+     "messages": []
+    },
+    {
+     "title": "South.Park.S14E01.Sexual.Healing.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.43"
+     ]
+    },
+    {
+     "title": "South.Park.S14E02.The.Tale.of.Scrotie.McBoogerballs.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.43"
+     ]
+    },
+    {
+     "title": "South.Park.S14E03.Medicinal.Fried.Chicken.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.43"
+     ]
+    },
+    {
+     "title": "South.Park.S14E04.You.Have.0.Friends.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.43"
+     ]
+    },
+    {
+     "title": "South.Park.S14E07.Crippled.Summer.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.43"
+     ]
+    },
+    {
+     "title": "South.Park.S14E08.Poor.and.Stupid.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.44"
+     ]
+    },
+    {
+     "title": "South.Park.S14E09.Its.A.Jersey.Thing.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.44"
+     ]
+    },
+    {
+     "title": "South.Park.S14E10.Insheeption.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.44"
+     ]
+    },
+    {
+     "title": "South.Park.S14E11.Coon.2.Hindsight.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.44"
+     ]
+    },
+    {
+     "title": "South.Park.S14E12.Mysterion.Rises.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.44"
+     ]
+    },
+    {
+     "title": "South.Park.S14E13.Coon.vs.Coon.&.Friends.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.44"
+     ]
+    },
+    {
+     "title": "South.Park.S14E14.Creme.Fraiche.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.44"
+     ]
+    }
+   ],
+   "downloadId": "845EAFC3A1BE719E0A544BADE39102B9C8AF4262",
+   "protocol": "torrent",
+   "downloadClient": "Transmission",
+   "downloadClientHasPostImportCategory": false,
+   "indexer": "seedpool (API) (Prowlarr)",
+   "outputPath": "/mnt/torrents/tv-sonarr/South.Park.S14.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC",
+   "episodeHasFile": true,
+   "sizeleft": 0,
+   "id": 745156721
+  },
+  {
+   "seriesId": 24,
+   "episodeId": 7058,
+   "seasonNumber": 14,
+   "series": {
+    "title": "South Park",
+    "year": 1997,
+    "images": [
+     {
+      "coverType": "banner",
+      "remoteUrl": "https://artworks.thetvdb.com/banners/graphical/75897-g7.jpg"
+     },
+     {
+      "coverType": "poster",
+      "remoteUrl": "https://artworks.thetvdb.com/banners/posters/75897-5.jpg"
+     },
+     {
+      "coverType": "fanart",
+      "remoteUrl": "https://artworks.thetvdb.com/banners/fanart/original/75897-43.jpg"
+     },
+     {
+      "coverType": "clearlogo",
+      "remoteUrl": "https://artworks.thetvdb.com/banners/v4/series/75897/clearlogo/688f0949ebc1e.png"
+     }
+    ]
+   },
+   "episode": {
+    "seasonNumber": 14,
+    "episodeNumber": 3,
+    "title": "Medicinal Fried Chicken"
+   },
+   "languages": [
+    {
+     "id": 1,
+     "name": "English"
+    }
+   ],
+   "quality": {
+    "quality": {
+     "id": 18,
+     "name": "WEBDL-2160p",
+     "source": "web",
+     "resolution": 2160
+    },
+    "revision": {
+     "version": 1,
+     "real": 0,
+     "isRepack": false
+    }
+   },
+   "customFormats": [],
+   "customFormatScore": 0,
+   "size": 23712559644,
+   "title": "South.Park.S14.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC",
+   "added": "2026-09-22T11:01:43Z",
+   "status": "completed",
+   "trackedDownloadStatus": "warning",
+   "trackedDownloadState": "importBlocked",
+   "statusMessages": [
+    {
+     "title": "One or more episodes expected in this release were not imported or missing from the release",
+     "messages": []
+    },
+    {
+     "title": "South.Park.S14E01.Sexual.Healing.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.43"
+     ]
+    },
+    {
+     "title": "South.Park.S14E02.The.Tale.of.Scrotie.McBoogerballs.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.43"
+     ]
+    },
+    {
+     "title": "South.Park.S14E03.Medicinal.Fried.Chicken.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.43"
+     ]
+    },
+    {
+     "title": "South.Park.S14E04.You.Have.0.Friends.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.43"
+     ]
+    },
+    {
+     "title": "South.Park.S14E07.Crippled.Summer.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.43"
+     ]
+    },
+    {
+     "title": "South.Park.S14E08.Poor.and.Stupid.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.44"
+     ]
+    },
+    {
+     "title": "South.Park.S14E09.Its.A.Jersey.Thing.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.44"
+     ]
+    },
+    {
+     "title": "South.Park.S14E10.Insheeption.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.44"
+     ]
+    },
+    {
+     "title": "South.Park.S14E11.Coon.2.Hindsight.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.44"
+     ]
+    },
+    {
+     "title": "South.Park.S14E12.Mysterion.Rises.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.44"
+     ]
+    },
+    {
+     "title": "South.Park.S14E13.Coon.vs.Coon.&.Friends.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.44"
+     ]
+    },
+    {
+     "title": "South.Park.S14E14.Creme.Fraiche.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC.mkv",
+     "messages": [
+      "Episode file already imported at 22.09.2026 13.18.44"
+     ]
+    }
+   ],
+   "downloadId": "845EAFC3A1BE719E0A544BADE39102B9C8AF4262",
+   "protocol": "torrent",
+   "downloadClient": "Transmission",
+   "downloadClientHasPostImportCategory": false,
+   "indexer": "seedpool (API) (Prowlarr)",
+   "outputPath": "/mnt/torrents/tv-sonarr/South.Park.S14.2160p.HMAX.WEB-DL.DD5.1.H.265-XEBEC",
+   "episodeHasFile": true,
+   "sizeleft": 0,
+   "id": 1658032734
+  },
+  {
+   "seriesId": 24,
+   "episodeId": 6926,
+   "seasonNumber": 5,
+   "series": {
+    "title": "South Park",
+    "year": 1997,
+    "images": [
+     {
+      "coverType": "banner",
+      "remoteUrl": "https://artworks.thetvdb.com/banners/graphical/75897-g7.jpg"
+     },
+     {
+      "coverType": "poster",
+      "remoteUrl": "https://artworks.thetvdb.com/banners/posters/75897-5.jpg"
+     },
+     {
+      "coverType": "fanart",
+      "remoteUrl": "https://artworks.thetvdb.com/banners/fanart/original/75897-43.jpg"
+     },
+     {
+      "coverType": "clearlogo",
+      "remoteUrl": "https://artworks.thetvdb.com/banners/v4/series/75897/clearlogo/688f0949ebc1e.png"
+     }
+    ]
+   },
+   "episode": {
+    "seasonNumber": 5,
+    "episodeNumber": 1,
+    "title": "It Hits the Fan"
+   },
+   "languages": [
+    {
+     "id": 1,
+     "name": "English"
+    }
+   ],
+   "quality": {
+    "quality": {
+     "id": 18,
+     "name": "WEBDL-2160p",
+     "source": "web",
+     "resolution": 2160
+    },
+    "revision": {
+     "version": 1,
+     "real": 0,
+     "isRepack": false
+    }
+   },
+   "customFormats": [],
+   "customFormatScore": 0,
+   "size": 32494526614,
+   "title": "South.Park.S05.2160p.AMZN.WEB-DL.DDP5.1.HEVC-MZABI",
+   "added": "2026-09-22T11:00:48Z",
+   "status": "downloading",
+   "trackedDownloadStatus": "ok",
+   "trackedDownloadState": "downloading",
+   "statusMessages": [],
+   "downloadId": "45F4F7742F476A434918811B65476BEF2E84507A",
+   "protocol": "torrent",
+   "downloadClient": "Transmission",
+   "downloadClientHasPostImportCategory": false,
+   "indexer": "seedpool (API) (Prowlarr)",
+   "outputPath": "/mnt/torrents/tv-sonarr/South.Park.S05.2160p.AMZN.WEB-DL.DDP5.1.HEVC-MZABI",
+   "episodeHasFile": true,
+   "sizeleft": 8123631653.5,
+   "id": 734464037,
+   "timeleft": "1.02:03:04"
+  }
+ ]
+}

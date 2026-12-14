@@ -1,0 +1,173 @@
+[
+ {
+  "title": "Alien",
+  "originalTitle": "Alien",
+  "originalLanguage": {
+   "id": 1,
+   "name": "English"
+  },
+  "secondaryYearSourceId": 0,
+  "sortTitle": "alien",
+  "status": "released",
+  "overview": "During its return to the earth, commercial spaceship Nostromo intercepts a distress signal from a distant planet. When a three-member team of the crew discovers a chamber containing thousands of eggs on the planet, a creature inside one of the eggs attacks an explorer. The entire crew is unaware of the impending nightmare set to descend upon them when the alien parasite planted inside its unfortunate host is birthed.",
+  "inCinemas": "1979-05-28T00:00:00Z",
+  "physicalRelease": "1999-06-01T00:00:00Z",
+  "digitalRelease": "1995-10-27T00:00:00Z",
+  "releaseDate": "1995-10-27T00:00:00Z",
+  "images": [
+   {
+    "coverType": "poster",
+    "url": "/arr/radarr/MediaCover/6/poster.jpg?h=e088dbe27b073162b2b2",
+    "remoteUrl": "https://image.tmdb.org/t/p/original/vfrQk5IPloGg1v9Rzbh2Eg3VGyM.jpg"
+   },
+   {
+    "coverType": "fanart",
+    "url": "/arr/radarr/MediaCover/6/fanart.jpg?h=72521e46039f9362085b",
+    "remoteUrl": "https://image.tmdb.org/t/p/original/gZbcm1ADEXuxs1TsBVOBdk4heGI.jpg"
+   }
+  ],
+  "website": "https://www.20thcenturystudios.com/movies/alien",
+  "remotePoster": "https://image.tmdb.org/t/p/original/vfrQk5IPloGg1v9Rzbh2Eg3VGyM.jpg",
+  "year": 1979,
+  "youTubeTrailerId": "sVwH0hIvV5k",
+  "studio": "Brandywine Productions",
+  "path": "/mnt/torrents/movies/Alien (1979) {tmdb=348}",
+  "qualityProfileId": 5,
+  "movieFileId": 4,
+  "monitored": true,
+  "minimumAvailability": "released",
+  "isAvailable": true,
+  "folderName": "/mnt/torrents/movies/Alien (1979) {tmdb=348}",
+  "runtime": 117,
+  "cleanTitle": "alien",
+  "imdbId": "tt0078748",
+  "tmdbId": 348,
+  "titleSlug": "348",
+  "folder": "Alien (1979) {tmdb=348}",
+  "certification": "R",
+  "genres": [
+   "Horror",
+   "Science Fiction"
+  ],
+  "tags": [],
+  "added": "2026-09-12T10:17:27Z",
+  "ratings": {
+   "imdb": {
+    "votes": 1085705,
+    "value": 8.4,
+    "type": "user"
+   },
+   "tmdb": {
+    "votes": 17309,
+    "value": 8.2,
+    "type": "user"
+   },
+   "metacritic": {
+    "votes": 0,
+    "value": 89,
+    "type": "user"
+   },
+   "rottenTomatoes": {
+    "votes": 0,
+    "value": 93,
+    "type": "user"
+   },
+   "trakt": {
+    "votes": 28967,
+    "value": 8.39676,
+    "type": "user"
+   }
+  },
+  "collection": {
+   "title": "Alien Collection",
+   "tmdbId": 8091
+  },
+  "popularity": 29.498,
+  "lastSearchTime": "2026-09-12T10:17:35Z",
+  "id": 6
+ },
+ {
+  "title": "Alien: Romulus",
+  "originalTitle": "Alien: Romulus",
+  "originalLanguage": {
+   "id": 1,
+   "name": "English"
+  },
+  "secondaryYearSourceId": 0,
+  "sortTitle": "alien romulus",
+  "status": "released",
+  "overview": "While scavenging the deep ends of a derelict space station, a group of young space colonizers come face to face with the most terrifying life form in the universe.",
+  "inCinemas": "2024-08-14T00:00:00Z",
+  "physicalRelease": "2024-12-02T00:00:00Z",
+  "digitalRelease": "2024-10-15T00:00:00Z",
+  "releaseDate": "2024-08-14T00:00:00Z",
+  "images": [
+   {
+    "coverType": "poster",
+    "url": "/arr/radarr/MediaCoverProxy/8e27a3e38697683d51919dfd790b52fd8cbf1b0834b8fda743aa5c6f69be98c8/2uSWRTtCG336nuBiG8jOTEUKSy8.jpg",
+    "remoteUrl": "https://image.tmdb.org/t/p/original/2uSWRTtCG336nuBiG8jOTEUKSy8.jpg"
+   },
+   {
+    "coverType": "fanart",
+    "url": "/arr/radarr/MediaCoverProxy/41ca535e779ef890db991f26ba5c64499830b553e85398c3b43af0ecb62bfe65/iYqSQaWDttQIQzsxg9xHyg0bttG.jpg",
+    "remoteUrl": "https://image.tmdb.org/t/p/original/iYqSQaWDttQIQzsxg9xHyg0bttG.jpg"
+   }
+  ],
+  "website": "https://www.20thcenturystudios.com/movies/alien-romulus",
+  "remotePoster": "https://image.tmdb.org/t/p/original/2uSWRTtCG336nuBiG8jOTEUKSy8.jpg",
+  "year": 2024,
+  "youTubeTrailerId": "x0XDEhP4MQs",
+  "studio": "20th Century Studios",
+  "qualityProfileId": 0,
+  "movieFileId": 0,
+  "monitored": false,
+  "minimumAvailability": "tba",
+  "isAvailable": true,
+  "folderName": "",
+  "runtime": 119,
+  "cleanTitle": "alienromulus",
+  "imdbId": "tt18412256",
+  "tmdbId": 945961,
+  "titleSlug": "945961",
+  "folder": "Alien - Romulus (2024) {tmdb=945961}",
+  "certification": "R",
+  "genres": [
+   "Horror",
+   "Science Fiction"
+  ],
+  "tags": [],
+  "added": "0001-01-01T00:00:00Z",
+  "ratings": {
+   "imdb": {
+    "votes": 299331,
+    "value": 7.1,
+    "type": "user"
+   },
+   "tmdb": {
+    "votes": 5127,
+    "value": 7.152,
+    "type": "user"
+   },
+   "metacritic": {
+    "votes": 0,
+    "value": 64,
+    "type": "user"
+   },
+   "rottenTomatoes": {
+    "votes": 0,
+    "value": 80,
+    "type": "user"
+   },
+   "trakt": {
+    "votes": 23349,
+    "value": 7.36965,
+    "type": "user"
+   }
+  },
+  "collection": {
+   "title": "Alien: Romulus Collection",
+   "tmdbId": 1434946
+  },
+  "popularity": 13.5299
+ }
+]

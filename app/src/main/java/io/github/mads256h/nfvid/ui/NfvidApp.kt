@@ -8,6 +8,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
 import io.github.mads256h.nfvid.AppContainer
+import io.github.mads256h.nfvid.arr.ArrKind
 import io.github.mads256h.nfvid.data.LanguageKind
 import io.github.mads256h.nfvid.data.MediaSource
 import io.github.mads256h.nfvid.library.LibraryEntry
@@ -25,6 +26,7 @@ private data class SeasonKey(val source: MediaSource, val series: LibraryFolder,
 private data class InfoKey(val target: InfoTarget)
 private data class PlayerKey(val url: HttpUrl, val title: String, val fromStart: Boolean = false)
 private data object SettingsKey
+private data class ArrServerKey(val kind: ArrKind)
 private data class LanguagesKey(val kind: LanguageKind)
 private data class LanguagePickerKey(val kind: LanguageKind)
 
@@ -60,6 +62,7 @@ fun NfvidApp(container: AppContainer, onExit: () -> Unit, playUrl: HttpUrl? = nu
                     sources = container.sources,
                     home = container.home,
                     library = container.library,
+                    arr = container.arr,
                     history = container.history,
                     onOpenSource = { backStack.add(BrowseKey(it, it.url, raw = true)) },
                     onAddSource = { backStack.add(AddSourceKey) },
@@ -152,7 +155,15 @@ fun NfvidApp(container: AppContainer, onExit: () -> Unit, playUrl: HttpUrl? = nu
                 )
             }
             entry<SettingsKey> {
-                SettingsScreen(container.playerSettings, onOpenLanguages = { backStack.add(LanguagesKey(it)) })
+                SettingsScreen(
+                    container.playerSettings,
+                    container.arr,
+                    onOpenLanguages = { backStack.add(LanguagesKey(it)) },
+                    onOpenServer = { backStack.add(ArrServerKey(it)) },
+                )
+            }
+            entry<ArrServerKey> { key ->
+                ArrServerScreen(key.kind, container.arr, onDone = ::pop)
             }
             entry<LanguagesKey> { key ->
                 LanguagesScreen(key.kind, container.playerSettings, onAdd = { backStack.add(LanguagePickerKey(key.kind)) })

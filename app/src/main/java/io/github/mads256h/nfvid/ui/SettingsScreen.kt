@@ -20,6 +20,9 @@ import androidx.tv.material3.ListItem
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import io.github.mads256h.nfvid.R
+import io.github.mads256h.nfvid.arr.ArrKind
+import io.github.mads256h.nfvid.arr.ArrRepository
+import io.github.mads256h.nfvid.arr.ArrServers
 import io.github.mads256h.nfvid.data.Language
 import io.github.mads256h.nfvid.data.LanguageKind
 import io.github.mads256h.nfvid.data.Languages
@@ -33,17 +36,23 @@ private fun LanguageKind.title() = when (this) {
     LanguageKind.Subtitles -> "Subtitle languages"
 }
 
-/** Player settings: preferred audio / subtitle languages and tunneled playback. */
+/** Settings: preferred audio / subtitle languages, tunneled playback and the Sonarr / Radarr addresses. */
 @Composable
-fun SettingsScreen(settings: PlayerSettings, onOpenLanguages: (LanguageKind) -> Unit) {
+fun SettingsScreen(
+    settings: PlayerSettings,
+    arr: ArrRepository,
+    onOpenLanguages: (LanguageKind) -> Unit,
+    onOpenServer: (ArrKind) -> Unit,
+) {
     val prefs by settings.preferences.collectAsStateWithLifecycle(initialValue = null)
+    val servers by arr.servers.collectAsStateWithLifecycle(initialValue = ArrServers())
     val scope = rememberCoroutineScope()
     val focus = rememberListFocus(ready = prefs != null)
 
     TvScreen {
         Text("Settings", style = MaterialTheme.typography.headlineMedium)
         val current = prefs ?: return@TvScreen
-        val keys = listOf("audio", "subtitles", "tunneling")
+        val keys = listOf("audio", "subtitles", "tunneling") + ArrKind.entries.map { it.name }
         LazyColumn(state = rememberLazyListState(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item(key = "audio") {
                 ListItem(
@@ -79,6 +88,18 @@ fun SettingsScreen(settings: PlayerSettings, onOpenLanguages: (LanguageKind) -> 
                         Text("The TV's video pipeline shows the frames itself. Also in the player's stats panel (OK).")
                     },
                     modifier = with(focus) { Modifier.trackFocus("tunneling", keys) },
+                )
+            }
+            items(ArrKind.entries, key = { it.name }) { kind ->
+                ListItem(
+                    selected = false,
+                    onClick = { onOpenServer(kind) },
+                    headlineContent = { Text(kind.label) },
+                    supportingContent = {
+                        Text(servers[kind]?.toString() ?: "Not set up: needed to search for and download " +
+                            if (kind == ArrKind.Sonarr) "series" else "movies")
+                    },
+                    modifier = with(focus) { Modifier.trackFocus(kind.name, keys) },
                 )
             }
         }

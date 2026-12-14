@@ -50,7 +50,11 @@ folders (Radarr / Sonarr naming, `{tmdb=…}` tags) are shown as a poster
 library from the `.nfo` files and artwork next to the videos. The home
 screen combines the libraries of all sources into one "Movies" and one
 "Series" grid; its "Files" tab lists the sources as plain file lists, and
-movie / series pages keep "Browse files". Playback resumes where it was left, and
+movie / series pages keep "Browse files". The "Search" tab searches
+Sonarr (series) and Radarr (movies) and adds what is picked: always with
+the quality profile named "Any" (set up on the server as the best quality),
+monitored and searched for right away. "Downloads" shows their download
+queues, read only. Playback resumes where it was left, and
 watched videos are marked (per video URL, kept on the device). No library
 database, accounts, or other extra features unless asked.
 
@@ -125,10 +129,20 @@ Package `io.github.mads256h.nfvid`:
   `TransferMonitor` measures download speed and file size from the HTTP
   transfers; `FrameRateMonitor` measures the frame rate from frame
   timestamps (Matroska files usually don't declare one).
+- `arr/` — Sonarr / Radarr (API v3): `ArrClient` (one server; the API key
+  comes from the server's `initialize.json`, so only the URL is set up, in
+  Settings), `ArrRepository` (the addresses in the settings DataStore,
+  search, add, queue; logs under tag `nfvid.Arr`, each download problem
+  once), `Downloads.kt` (`SearchResult`, and `Download`: queue records
+  grouped by download, as Sonarr lists a season pack once per episode).
+  JSON via kotlinx.serialization; tests parse trimmed real responses
+  (`app/src/test/resources/arr`).
 - `ui/` — Compose screens and Navigation 3 back stack (`NfvidApp`);
-  `HomeScreen` is the start screen (tabs Movies / Series / Files, drawn once
-  over the tab's contents so they keep focus; `SourcesList` is the Files
-  tab);
+  `HomeScreen` is the start screen (tabs Movies / Series / Search /
+  Downloads / Files, drawn once over the tab's contents so they keep focus,
+  with a focus restorer so entering them lands on the current tab;
+  `SearchTab`, `DownloadsTab`, `SourcesList` is the Files tab);
+  `ArrServerScreen` sets a Sonarr / Radarr address;
   `PlayerScreen` renders through a `SurfaceView` (needed for HDR / Dolby
   Vision) via Media3 `ContentFrame`; `PlayerDiagnosticsUi` has the issue
   alert (errors stay on screen) and the stats panel (Down / Info / Menu).

@@ -2,6 +2,7 @@ package io.github.mads256h.nfvid
 
 import android.content.Context
 import androidx.datastore.preferences.preferencesDataStore
+import io.github.mads256h.nfvid.arr.ArrRepository
 import io.github.mads256h.nfvid.browse.DirectoryRepository
 import io.github.mads256h.nfvid.data.PlayerSettings
 import io.github.mads256h.nfvid.data.SourceRepository
@@ -32,6 +33,9 @@ class AppContainer(context: Context) {
 
     /** Movie / series metadata, from the nfo files next to the videos. */
     val library = LibraryRepository(directories, listOf(NfoMetadataSource(httpClient)))
+
+    /** Sonarr / Radarr: search, add and the download queue. */
+    val arr = ArrRepository(httpClient, context.settings)
 
     /** The movies and series of all sources, for the home screen. */
     val home = HomeLibrary(directories, library)
