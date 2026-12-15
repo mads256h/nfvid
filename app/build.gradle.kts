@@ -22,7 +22,15 @@ android {
     buildTypes {
         release {
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+            optimization {
+                keepRules {
+                    // These rules keep View-based code that the app never uses (it has no
+                    // XML layouts and no Coil view targets).
+                    ignoreFrom("androidx.recyclerview:recyclerview", "io.coil-kt.coil3:coil-core-android")
+                }
+            }
         }
     }
 

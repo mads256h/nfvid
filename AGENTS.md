@@ -217,6 +217,17 @@ nix develop --command ./gradlew assembleDebug
 - The flake includes an Android TV (API 34, x86) emulator image for testing;
   passthrough, HDR/Dolby Vision and refresh-rate switching need real
   hardware to verify.
+- Release builds are shrunk by R8 (full mode, `proguard-android-optimize`)
+  with resource shrinking. The keep rules of RecyclerView and Coil are
+  ignored (`optimization.keepRules.ignoreFrom`): they only keep View code
+  the app doesn't use. Check what keep rules cost in
+  `app/build/outputs/mapping/release/configanalyzer.html`.
+- Install a release build together with its baseline profile, or the TV
+  runs it uncompiled until its idle maintenance compiles it (cold start
+  ~1.1 s instead of ~0.34 s): `adb install-multiple --no-incremental -r
+  <signed>.apk app/build/outputs/apk/release/baselineProfiles/0/*.dm`
+  (the .dm's name must match the APK's; incremental installs skip
+  compilation). The profile comes from the libraries (Compose etc.).
 - Two dev shells: `default` (everything, incl. emulator and Android Studio)
   and `ci` (just what building and testing needs). Keep both working.
 

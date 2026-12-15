@@ -70,5 +70,8 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: nfvid-release
-          path: app/build/outputs/apk/release/*.apk
+          # The .dm file is the APK's baseline profile, to install with it (see AGENTS.md).
+          path: |
+            app/build/outputs/apk/release/*.apk
+            app/build/outputs/apk/release/baselineProfiles/0/*.dm
           if-no-files-found: error
