@@ -2,6 +2,7 @@ package io.github.mads256h.nfvid.player
 
 import android.media.MediaFormat
 import android.os.SystemClock
+import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.C
 import androidx.media3.common.Format
@@ -19,6 +20,10 @@ import androidx.media3.exoplayer.video.VideoFrameMetadataListener
  * Speed counts only time spent while the player wants data ([loading]): when
  * the buffer is full, ExoPlayer stops reading but keeps the connection open,
  * and that idle time says nothing about the network.
+ *
+ * Each request is logged when it ends (where in the file it started, how
+ * much it read, how fast), under tag `nfvid.Player`: opening and seeking a
+ * file are a series of such requests.
  *
  * Transfer callbacks run on the loading thread; the properties may be read
  * from any thread.
@@ -48,13 +53,19 @@ class TransferMonitor : TransferListener {
     private var windowBytes = 0L
     private var windowNs = 0L
 
+    private var requestStartNs = 0L
+    private var requestBytes = 0L
+
     override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
+        requestStartNs = SystemClock.elapsedRealtimeNanos()
+        requestBytes = 0
         restartTiming = true
         if (contentLength != null || source !is HttpDataSource) return
         contentLength = MediaDescriptions.totalLength(source.responseHeaders, dataSpec.position)
     }
 
     override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) {
+        requestBytes += bytesTransferred
         val now = SystemClock.elapsedRealtimeNanos()
         val since = now - lastTransferNs
         lastTransferNs = now
@@ -74,10 +85,16 @@ class TransferMonitor : TransferListener {
 
     override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
 
-    override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
+    override fun onTransferEnd(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
+        if (!isNetwork) return
+        val ms = (SystemClock.elapsedRealtimeNanos() - requestStartNs) / 1_000_000
+        val rate = if (ms > 0) " (${MediaDescriptions.mbps(requestBytes * 8 * 1000 / ms)})" else ""
+        Log.i(TAG, "HTTP request from byte ${dataSpec.position}: ${requestBytes / 1024} KB in $ms ms$rate")
+    }
 
     private companion object {
         const val WINDOW_NS = 1_000_000_000L
+        const val TAG = "nfvid.Player"
     }
 }
 

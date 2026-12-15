@@ -12,6 +12,8 @@ import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
+import androidx.media3.exoplayer.audio.DefaultAudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioTrackBufferSizeProvider
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
@@ -29,12 +31,28 @@ private const val TAG = "nfvid.Player"
  */
 @OptIn(UnstableApi::class)
 fun createPlayer(context: Context, httpClient: OkHttpClient, transferListener: TransferListener? = null): ExoPlayer {
-    val renderers = NextRenderersFactory(context)
+    val renderers = object : NextRenderersFactory(context) {
+        override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean) =
+            DefaultAudioSink.Builder(context)
+                .setEnableFloatOutput(enableFloatOutput)
+                .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                .setAudioTrackBufferSizeProvider(
+                    // Media3 makes the DTS-HD passthrough buffer 4x as long (1 s at
+                    // the format's maximum rate) for DTS Express streams. With
+                    // tunneled playback on the test TV that buffer underran for
+                    // 3-4 s after every start and seek (picture still, no sound);
+                    // the normal 250 ms starts at once.
+                    DefaultAudioTrackBufferSizeProvider.Builder()
+                        .setDtshdBufferMultiplicationFactor(1)
+                        .build(),
+                )
+                .build()
+    }
         .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         .setEnableDecoderFallback(false)
         .setMediaCodecSelector(HardwareVideoCodecSelector)
     val mediaSources = DefaultMediaSourceFactory(
-        OkHttpDataSource.Factory(httpClient).setTransferListener(transferListener),
+        BufferedDataSource.Factory(OkHttpDataSource.Factory(httpClient).setTransferListener(transferListener)),
     )
     val audioAttributes = AudioAttributes.Builder()
         .setUsage(C.USAGE_MEDIA)

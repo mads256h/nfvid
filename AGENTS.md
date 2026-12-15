@@ -137,12 +137,13 @@ Package `io.github.mads256h.nfvid`:
   its season folders for this once something in it has a state.
   Images load with Coil through the shared `OkHttpClient`.
 - `player/` — `createPlayer` (ExoPlayer: hardware MediaCodec video decoders,
-  FFmpeg renderers after them as the fallback, OkHttp data source,
-  keyframe seeking) and
+  FFmpeg renderers after them as the fallback, OkHttp data source behind
+  `BufferedDataSource`, keyframe seeking, a 250 ms DTS-HD passthrough
+  buffer) and
   `PlaybackDiagnostics` (AnalyticsListener: logs under tag `nfvid.Player`,
   holds the state for the stats panel and records `PlaybackIssue`s).
   `TransferMonitor` measures download speed and file size from the HTTP
-  transfers; `FrameRateMonitor` measures the frame rate from frame
+  transfers and logs each request; `FrameRateMonitor` measures the frame rate from frame
   timestamps (Matroska files usually don't declare one).
 - `arr/` — Sonarr / Radarr (API v3): `ArrClient` (one server; the API key
   comes from the server's `initialize.json`, so only the URL is set up, in
@@ -193,8 +194,9 @@ Gotchas:
 
 ## Test device
 
-Philips Google TV (TA5), Android 14, MediaTek MT9972, wired Ethernet,
-reachable with `adb` on the LAN. Hardware decoders: H.264, HEVC, Dolby
+Philips Google TV (TA5), Android 14, MediaTek MT9972, wired Ethernet
+(100 Mbit/s: about 90 Mbit/s of download, less than the peaks of some 4K
+remuxes, which then stall), reachable with `adb` on the LAN. Hardware decoders: H.264, HEVC, Dolby
 Vision (several decoders; profile 8.6 verified), AV1, VP9, MPEG-2, MPEG-4.
 **No VC-1 decoder** (neither hardware nor platform software), so VC-1
 Blu-ray remuxes play through the FFmpeg fallback, which is too slow for
@@ -202,6 +204,11 @@ real time: FFmpeg's VC-1 decoder is single threaded and the CPU is a
 4-core Cortex-A73 running 32-bit (armeabi-v7a) userspace. The work on this,
 with measurements and tools, is tracked in [PERFORMANCE.md](PERFORMANCE.md).
 Passthrough of AC-3, E-AC-3, DTS-HD and TrueHD works.
+
+Startup: a Matroska file's Cues (at the end of the file) are read before
+playback starts; a remux with many tracks has megabytes of them (Fight
+Club: 9.8 MB). Read in the extractor's small reads straight from OkHttp
+that took 21 s; `BufferedDataSource` brings it to about 2 s.
 
 The display has a single mode (3840x2160 @ 60 Hz), although the panel itself
 runs at 144 Hz (`vendor.mtk.panel.vfreq`): Android cannot switch its refresh
@@ -215,7 +222,10 @@ TrueHD passthrough. Switching it rebuffers (about 1 s off, 6 s on). While
 tunneled, the app cannot see dropped frames. Tunneled video follows the
 audio clock: it freezes when the audio track ends before the video, so the
 diagnostics detect a frozen picture and switch that video back to normal
-playback.
+playback. With Media3's default DTS-HD passthrough buffer (1 s) the audio
+underran for 3-4 s after each tunneled start and seek, long enough for that
+detector to turn tunneling off; `createPlayer` uses 250 ms (no underruns,
+tunneled or not).
 
 ## Development environment
 
