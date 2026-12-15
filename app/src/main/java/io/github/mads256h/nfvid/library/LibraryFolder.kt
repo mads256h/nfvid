@@ -1,7 +1,12 @@
+@file:UseSerializers(HttpUrlSerializer::class)
+
 package io.github.mads256h.nfvid.library
 
 import io.github.mads256h.nfvid.browse.DirectoryEntry
 import io.github.mads256h.nfvid.browse.DirectoryListing
+import io.github.mads256h.nfvid.browse.HttpUrlSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.UseSerializers
 import okhttp3.HttpUrl
 
 /**
@@ -9,6 +14,7 @@ import okhttp3.HttpUrl
  * create them: "Fight Club (1999) {tmdb=550}". The title, year and ids come
  * from the name alone, so the grid can show them before any metadata loads.
  */
+@Serializable
 data class LibraryFolder(
     val url: HttpUrl,
     val title: String,

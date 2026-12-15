@@ -23,8 +23,8 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -35,15 +35,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.Button
@@ -56,23 +56,20 @@ import coil3.request.ImageRequest
 import coil3.request.crossfade
 import io.github.mads256h.nfvid.browse.BrowseException
 import io.github.mads256h.nfvid.browse.DirectoryEntry
-import io.github.mads256h.nfvid.library.LibraryFolder
+import io.github.mads256h.nfvid.data.WatchHistory
+import io.github.mads256h.nfvid.data.WatchState
 import io.github.mads256h.nfvid.library.LibraryEntry
+import io.github.mads256h.nfvid.library.LibraryFolder
 import io.github.mads256h.nfvid.library.LibraryItem
 import io.github.mads256h.nfvid.library.LibraryRepository
 import io.github.mads256h.nfvid.library.Season
 import io.github.mads256h.nfvid.library.WatchProgress
-import io.github.mads256h.nfvid.data.WatchHistory
-import io.github.mads256h.nfvid.data.WatchState
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.time.format.FormatStyle
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import okhttp3.HttpUrl
 
 /**
@@ -100,19 +97,31 @@ fun LibraryGrid(
     header: (@Composable RowScope.() -> Unit)? = null,
     /** Whether to move focus into the grid once it is shown. */
     takeFocus: Boolean = true,
+    /**
+     * Whether to update the items from the server in the background (once
+     * after the app started). The home screen's grids are updated by
+     * [io.github.mads256h.nfvid.library.HomeLibrary.sync].
+     */
+    refresh: Boolean = true,
 ) {
-    val loaded = if (groupCollections) rememberAllLoaded(folders, repository) else folders.size
-    val entries = remember(folders, groupCollections, loaded == folders.size) {
-        when {
-            !groupCollections -> LibraryEntry.singles(folders)
-            loaded < folders.size -> null
-            else -> LibraryEntry.grouped(
-                folders,
-                collectionOf = { repository.cached(it)?.metadata?.collection },
-                yearOf = { repository.cached(it)?.year },
-            )
-        }
+    LaunchedEffect(folders, refresh) {
+        if (refresh) repository.refreshAll(folders, again = false) else repository.loadAll(folders)
     }
+    // Cached items are Compose state: an update regroups the grid (keyed, so focus stays).
+    val entries = remember(folders, groupCollections) {
+        derivedStateOf {
+            when {
+                !groupCollections -> LibraryEntry.singles(folders)
+                folders.any { repository.cached(it) == null } -> null
+                else -> LibraryEntry.grouped(
+                    folders,
+                    collectionOf = { repository.cached(it)?.metadata?.collection },
+                    yearOf = { repository.cached(it)?.year },
+                )
+            }
+        }
+    }.value
+    val loaded by remember(folders) { derivedStateOf { folders.count { repository.cached(it) != null } } }
     val keys = remember(entries) { entries.orEmpty().map { it.key } }
     val focused = entries?.let { list -> list.firstOrNull { it.key == focus.focusedKey } ?: list.firstOrNull() }
     InitialFocus(focus.requester, ready = takeFocus && entries != null)
@@ -218,35 +227,6 @@ fun LibraryGrid(
     menu?.let { EntryMenu(it, repository, history, states, onOpenInfo, onDismiss = { menu = null }) }
 }
 
-/**
- * Loads the metadata of all [folders] (a few at a time); returns how many are
- * done. Folders already cached count at once, so a revisit is instant.
- */
-@Composable
-private fun rememberAllLoaded(folders: List<LibraryFolder>, repository: LibraryRepository): Int {
-    val done = remember(folders) { mutableIntStateOf(folders.count { repository.cached(it) != null }) }
-    LaunchedEffect(folders) {
-        val missing = folders.filter { repository.cached(it) == null }
-        if (missing.isEmpty()) return@LaunchedEffect
-        val permits = Semaphore(PARALLEL_LOADS)
-        coroutineScope {
-            for (folder in missing) {
-                launch {
-                    permits.withPermit {
-                        try {
-                            repository.load(folder)
-                        } catch (_: BrowseException) {
-                            // Logged by the repository; shown as a single item.
-                        }
-                    }
-                    done.intValue++
-                }
-            }
-        }
-    }
-    return done.intValue
-}
-
 /** A collection: its first movie's poster, with the name and count along the bottom. */
 @Composable
 private fun CollectionCard(
@@ -337,7 +317,8 @@ fun MovieScreen(
             }
         }
     }
-    val item = state?.getOrNull()
+    // The cached item, updated when it is refreshed in the background.
+    val item = repository.cached(folder) ?: state?.getOrNull()
     val metadata = item?.metadata
     val states = rememberWatchStates(history)
     val videos = item?.listing?.videos.orEmpty()
@@ -431,18 +412,18 @@ fun MovieScreen(
 /** Loads [folder]'s item (cached ones at once); null until loaded or if it fails. */
 @Composable
 internal fun rememberLibraryItem(folder: LibraryFolder, repository: LibraryRepository): LibraryItem? {
-    // Keyed state: produceState would keep the previous folder's item when [folder] changes.
-    val item = remember(folder) { mutableStateOf(repository.cached(folder)) }
+    // The cache is Compose state, so this updates when the item loads or is refreshed.
+    val item = repository.cached(folder)
     LaunchedEffect(folder) {
-        if (item.value == null) {
-            item.value = try {
+        if (repository.cached(folder) == null) {
+            try {
                 repository.load(folder)
             } catch (_: BrowseException) {
-                null // logged by the repository; the folder name is shown instead
+                // Logged by the repository; the folder name is shown instead.
             }
         }
     }
-    return item.value
+    return item
 }
 
 @Composable
@@ -681,8 +662,6 @@ private const val COLUMNS = 7
 private const val POSTER_RATIO = 2f / 3f
 private const val DETAILS_DELAY_MS = 300L
 
-/** Metadata loads at a time when a grid needs all of it (collections). */
-private const val PARALLEL_LOADS = 6
 private const val SPOTLIGHT_DELAY_MS = 2_500L
 private const val SPOTLIGHT_FADE_MS = 600
 

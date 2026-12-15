@@ -1,14 +1,20 @@
+@file:UseSerializers(HttpUrlSerializer::class)
+
 package io.github.mads256h.nfvid.browse
 
 import java.time.Instant
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.UseSerializers
 import okhttp3.HttpUrl
 
+@Serializable
 data class DirectoryEntry(val name: String, val url: HttpUrl)
 
 /** Size and last change of a file on the server (from a HEAD request). */
 data class FileInfo(val size: Long?, val modified: Instant?)
 
 /** The contents of one HTTP directory. Folders and videos are in natural order. */
+@Serializable
 data class DirectoryListing(
     val url: HttpUrl,
     val folders: List<DirectoryEntry>,
@@ -17,6 +23,18 @@ data class DirectoryListing(
     val otherFiles: List<DirectoryEntry>,
 ) {
     val otherFileCount: Int get() = otherFiles.size
+}
+
+/** The folders of this listing that are not in [now], a newer listing of the same directory. */
+fun DirectoryListing.removedFolders(now: DirectoryListing): List<HttpUrl> {
+    val still = now.folders.mapTo(HashSet()) { it.url }
+    return folders.map { it.url }.filter { it !in still }
+}
+
+/** Whether this URL is [folder] or lies inside it. */
+fun HttpUrl.isWithin(folder: HttpUrl): Boolean {
+    val inside = folder.toString().let { if (it.endsWith('/')) it else "$it/" }
+    return this == folder || toString().startsWith(inside)
 }
 
 private val VIDEO_EXTENSIONS = setOf(

@@ -43,14 +43,14 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.OutlinedButton
 import androidx.tv.material3.Text
 import io.github.mads256h.nfvid.browse.BrowseException
+import io.github.mads256h.nfvid.data.WatchHistory
+import io.github.mads256h.nfvid.data.WatchState
 import io.github.mads256h.nfvid.library.Episode
 import io.github.mads256h.nfvid.library.LibraryFolder
 import io.github.mads256h.nfvid.library.LibraryRepository
 import io.github.mads256h.nfvid.library.Season
 import io.github.mads256h.nfvid.library.SeasonDetails
 import io.github.mads256h.nfvid.library.WatchProgress
-import io.github.mads256h.nfvid.data.WatchHistory
-import io.github.mads256h.nfvid.data.WatchState
 import okhttp3.HttpUrl
 
 /**
@@ -192,6 +192,10 @@ fun SeasonScreen(
     val seriesItem = rememberLibraryItem(series, repository)
     var reloads by remember { mutableIntStateOf(0) }
     val state = rememberLoad(season, reloads, { repository.cached(season) }) { repository.season(series, season) }
+    // Shown from the cache: updated from the server in the background (once after the app started).
+    LaunchedEffect(season) {
+        if (repository.cached(season) != null) repository.refreshSeason(series, season)
+    }
     val details = state?.getOrNull()
     val episodes = details?.episodes.orEmpty()
     val focus = rememberListFocus(ready = episodes.isNotEmpty())
@@ -385,9 +389,11 @@ private fun seasonCount(seasons: List<Season>): String? {
  */
 @Composable
 internal fun <K, T : Any> rememberLoad(key: K, reloads: Int, cached: () -> T?, load: suspend () -> T): Result<T>? {
-    val state = remember(key) { mutableStateOf(cached()?.let { Result.success(it) }) }
+    val state = remember(key) { mutableStateOf<Result<T>?>(null) }
+    // The repository's cache is Compose state: reading it here follows background updates.
+    val live = cached()
     LaunchedEffect(key, reloads) {
-        if (state.value?.isSuccess != true) {
+        if (cached() == null) {
             state.value = try {
                 Result.success(load())
             } catch (e: BrowseException) {
@@ -395,5 +401,5 @@ internal fun <K, T : Any> rememberLoad(key: K, reloads: Int, cached: () -> T?, l
             }
         }
     }
-    return state.value
+    return live?.let { Result.success(it) } ?: state.value
 }

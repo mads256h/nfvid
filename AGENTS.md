@@ -105,10 +105,25 @@ Package `io.github.mads256h.nfvid`:
   cast and the stream details: video, every audio track, subtitle languages), `Artwork` (poster / fanart
   files), `MetadataSource` (`NfoMetadataSource`; another source such as TMDB
   can be added and is merged with `Metadata.fillFrom`) and
-  `LibraryRepository` (in-memory cache, logs under tag `nfvid.Library`).
+  `LibraryRepository` (cache, logs under tag `nfvid.Library`; each item and
+  season is a Compose state, so screens reading `cached(...)` follow
+  background updates in place, keeping focus and the open page).
+  `LibraryStore` keeps the directory listings, items and seasons across
+  restarts (`cacheDir/library.json`, kotlinx.serialization; raise its
+  `VERSION` when the stored classes change incompatibly): read from
+  `NfvidApplication.onCreate`, in use about 0.3 s after the process starts
+  (before the first frame), saved 2 s after changes. A folder that is gone
+  from the server (missing from a new listing of its parent, or HTTP 404)
+  is dropped with everything cached in it (`DirectoryRepository.onRemoved`).
   `HomeLibrary` finds the library folders of all sources (a source that is
   a library, or libraries directly inside it) and splits them into movies
-  and series (`HomeContent`), loading every item for that.
+  and series (`HomeContent`). `HomeLibrary.sync` (on start and when coming
+  back after 10 min) shows the cached content at once, then lists the
+  sources and fetches every item again; season pages and grids under
+  Files refresh what they show once per app start. Progress goes to
+  `SyncStatus` (the `SyncIndicator` in the top-right corner). Images
+  (posters, fanart, stills) stay in Coil's disk cache (512 MB) and are not
+  fetched again.
   `Series.kt`: `Season` (season folders and their posters), `Episode` (episode
   nfo, thumbnail, SxxEyy fallback from the file name) and `SeasonDetails`
   (air dates, total runtime, format). The nfo files have no per-season text;
@@ -143,6 +158,7 @@ Package `io.github.mads256h.nfvid`:
   with a focus restorer so entering them lands on the current tab;
   `SearchTab`, `DownloadsTab`, `SourcesList` is the Files tab);
   `ArrServerScreen` sets a Sonarr / Radarr address;
+  `SyncIndicator` shows the library update (not over the player);
   `PlayerScreen` renders through a `SurfaceView` (needed for HDR / Dolby
   Vision) via Media3 `ContentFrame`; `PlayerDiagnosticsUi` has the issue
   alert (errors stay on screen) and the stats panel (Down / Info / Menu).
@@ -227,7 +243,9 @@ nix develop --command ./gradlew assembleDebug
   ~1.1 s instead of ~0.34 s): `adb install-multiple --no-incremental -r
   <signed>.apk app/build/outputs/apk/release/baselineProfiles/0/*.dm`
   (the .dm's name must match the APK's; incremental installs skip
-  compilation). The profile comes from the libraries (Compose etc.).
+  compilation). The profile comes from the libraries (Compose etc.) and
+  `app/src/main/baseline-prof.txt` (all of the app's code and
+  kotlinx.serialization, which reads the library cache at startup).
 - Two dev shells: `default` (everything, incl. emulator and Android Studio)
   and `ci` (just what building and testing needs). Keep both working.
 

@@ -1,11 +1,18 @@
+@file:UseSerializers(HttpUrlSerializer::class)
+
 package io.github.mads256h.nfvid.library
 
 import io.github.mads256h.nfvid.browse.DirectoryEntry
 import io.github.mads256h.nfvid.browse.DirectoryListing
+import io.github.mads256h.nfvid.browse.HttpUrlSerializer
 import io.github.mads256h.nfvid.browse.NaturalOrder
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
+import kotlinx.serialization.UseSerializers
 import okhttp3.HttpUrl
 
 /** One season folder of a series ("Season 1", "Specials" = season 0). */
+@Serializable
 data class Season(
     /** 0 for specials; null when the episodes lie directly in the series folder. */
     val number: Int?,
@@ -42,10 +49,12 @@ data class Season(
 }
 
 /** An episode video with its metadata (nfo) and thumbnail, if any. */
+@Serializable
 data class Episode(
     val video: DirectoryEntry,
     val metadata: Metadata?,
 ) {
+    @Transient
     private val fromName = EPISODE_NAME.find(video.name)
 
     val season: Int? get() = metadata?.season ?: fromName?.groupValues?.get(1)?.toInt()
@@ -71,6 +80,7 @@ data class Episode(
 }
 
 /** A season's episodes and what they add up to. */
+@Serializable
 data class SeasonDetails(val season: Season, val episodes: List<Episode>) {
     /** Air dates of the first and last episode (ISO), if known. */
     val firstAired: String? get() = episodes.mapNotNull { it.metadata?.premiered }.minOrNull()

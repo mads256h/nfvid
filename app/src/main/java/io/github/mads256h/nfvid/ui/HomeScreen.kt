@@ -9,15 +9,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
@@ -37,29 +36,26 @@ import io.github.mads256h.nfvid.library.HomeLibrary
 import io.github.mads256h.nfvid.library.LibraryEntry
 import io.github.mads256h.nfvid.library.LibraryFolder
 import io.github.mads256h.nfvid.library.LibraryRepository
+import io.github.mads256h.nfvid.library.SyncStatus
 import okhttp3.HttpUrl
 
 enum class HomeTab(val label: String) {
     Movies("Movies"), Series("Series"), Search("Search"), Downloads("Downloads"), Files("Files"),
 }
 
-private sealed interface HomeState {
-    data class Loading(val done: Int, val total: Int) : HomeState
-    data class Loaded(val content: HomeContent) : HomeState
-}
-
 /**
  * The start screen: the movies and the series of all sources, each as one
  * poster grid, searching Sonarr / Radarr, their download queue, and "Files"
  * with the sources themselves (plain file lists), adding a source and the
- * settings. Cached listings are shown at once and
- * refreshed in the background.
+ * settings. The cached libraries are shown at once;
+ * [HomeLibrary.sync] (started by [NfvidApp]) updates them in the background.
  */
 @Composable
 fun HomeScreen(
     sources: SourceRepository,
     home: HomeLibrary,
     library: LibraryRepository,
+    syncStatus: SyncStatus,
     arr: ArrRepository,
     history: WatchHistory,
     onOpenSource: (MediaSource) -> Unit,
@@ -72,13 +68,8 @@ fun HomeScreen(
     onOpenFolder: (HttpUrl) -> Unit,
 ) {
     val sourceList by sources.sources.collectAsStateWithLifecycle(initialValue = null)
-    val state by produceState<HomeState>(HomeState.Loading(0, 0), sourceList) {
-        val list = sourceList ?: return@produceState
-        val cached = home.hasCached(list)
-        value = HomeState.Loaded(home.load(list, refresh = false) { done, total -> value = HomeState.Loading(done, total) })
-        if (cached) value = HomeState.Loaded(home.load(list, refresh = true))
-    }
-    val content = (state as? HomeState.Loaded)?.content
+    val content = home.content.collectAsStateWithLifecycle().value
+    val sync by syncStatus.state.collectAsStateWithLifecycle()
 
     // The tab the user picked; until then the first one with something in it.
     var picked by rememberSaveable { mutableStateOf<HomeTab?>(null) }
@@ -110,7 +101,7 @@ fun HomeScreen(
     }
     Box(Modifier.fillMaxSize()) {
         HomeTabContent(
-            tab, folders, sourceList, state, header, library, history, sources, arr, content,
+            tab, folders, sourceList, content, sync, header, library, history, sources, arr,
             searchFocus, downloadsFocus,
             if (tab == HomeTab.Movies) moviesFocus else seriesFocus, filesFocus, tabsFocused, tabRequester,
             onOpenSource, onAddSource, onSettings, onOpenMovie, onOpenSeries, onOpenCollection, onOpenInfo, onOpenFolder,
@@ -158,13 +149,13 @@ private fun HomeTabContent(
     tab: HomeTab,
     folders: List<LibraryFolder>?,
     sourceList: List<MediaSource>?,
-    state: HomeState,
+    content: HomeContent?,
+    sync: SyncStatus.State?,
     header: @Composable () -> Unit,
     library: LibraryRepository,
     history: WatchHistory,
     sources: SourceRepository,
     arr: ArrRepository,
-    content: HomeContent?,
     searchFocus: ListFocus,
     downloadsFocus: ListFocus,
     gridFocus: ListFocus,
@@ -196,6 +187,7 @@ private fun HomeTabContent(
             onBrowseFiles = null,
             header = { header() },
             takeFocus = !tabsFocused,
+            refresh = false,
         )
         return
     }
@@ -210,9 +202,10 @@ private fun HomeTabContent(
             tab == HomeTab.Files -> if (list != null) {
                 SourcesList(sources, list, filesFocus, onOpenSource, onAddSource, onSettings)
             }
-            state is HomeState.Loading -> {
+            // The first update, with nothing cached (while the cache is read, nothing shows).
+            content == null -> if (sync?.running == true) {
                 Text(
-                    if (state.total == 0) "Loading…" else "Loading… ${state.done} / ${state.total}",
+                    if (sync.total == 0) "Loading…" else "Loading… ${sync.done} / ${sync.total}",
                     style = MaterialTheme.typography.titleMedium,
                 )
             }

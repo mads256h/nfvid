@@ -1,0 +1,7 @@
+# Code to compile ahead of time (merged with the libraries' baseline profiles,
+# which cover Compose etc.): all of the app's own code, and the JSON parser
+# that reads the library cache at startup. See AGENTS.md.
+HSPLio/github/mads256h/nfvid/**;->**(**)**
+Lio/github/mads256h/nfvid/**;
+HSPLkotlinx/serialization/**;->**(**)**
+Lkotlinx/serialization/**;

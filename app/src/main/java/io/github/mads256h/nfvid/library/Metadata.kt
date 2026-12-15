@@ -1,19 +1,29 @@
+@file:UseSerializers(HttpUrlSerializer::class)
+
 package io.github.mads256h.nfvid.library
 
+import io.github.mads256h.nfvid.browse.HttpUrlSerializer
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.UseSerializers
 import okhttp3.HttpUrl
 
+@Serializable
 enum class MediaKind { Movie, Series, Episode }
 
 /** A movie collection, e.g. "Alien Collection" (TMDB collection id). */
+@Serializable
 data class MovieCollection(val name: String, val tmdbId: String?)
 
 /** One rating, e.g. IMDb 8.8 of 10 from 2689444 votes. */
+@Serializable
 data class Rating(val source: String, val value: Double, val max: Double, val votes: Long?)
 
 /** An actor and the part played ("Brad Pitt" as "Tyler Durden"). */
+@Serializable
 data class CastMember(val name: String, val role: String?)
 
 /** The video stream of a file, from its file info. */
+@Serializable
 data class VideoStream(
     val codec: String?,
     val width: Int?,
@@ -28,9 +38,11 @@ data class VideoStream(
 )
 
 /** One audio stream of a file. */
+@Serializable
 data class AudioStream(val codec: String?, val channels: Int?, val language: String?, val bitrate: Long?)
 
 /** The streams of a video file. */
+@Serializable
 data class StreamDetails(
     val video: VideoStream?,
     val audio: List<AudioStream>,
@@ -43,6 +55,7 @@ data class StreamDetails(
  * a [MetadataSource] fills what it knows, and [fillFrom] lets another source
  * (e.g. TMDB) complete it later.
  */
+@Serializable
 data class Metadata(
     val kind: MediaKind,
     val title: String? = null,
