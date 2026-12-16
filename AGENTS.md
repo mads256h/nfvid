@@ -139,7 +139,11 @@ Package `io.github.mads256h.nfvid`:
 - `player/` — `createPlayer` (ExoPlayer: hardware MediaCodec video decoders,
   FFmpeg renderers after them as the fallback, OkHttp data source behind
   `BufferedDataSource`, keyframe seeking, a 250 ms DTS-HD passthrough
-  buffer) and
+  buffer),
+  `DolbyVisionBrightness` (the brightness slider for HDR video: changes the
+  Dolby Vision metadata of each frame on its way into the decoder, with
+  `DolbyVisionRpu` and the clip-proof `BrightnessCurve`; HDR10 / HDR10+ HEVC
+  is played as Dolby Vision 8.1 with made metadata while brightened) and
   `PlaybackDiagnostics` (AnalyticsListener: logs under tag `nfvid.Player`,
   holds the state for the stats panel and records `PlaybackIssue`s).
   `TransferMonitor` measures download speed and file size from the HTTP
@@ -164,7 +168,9 @@ Package `io.github.mads256h.nfvid`:
   Vision) via Media3 `ContentFrame`; `PlayerDiagnosticsUi` has the issue
   alert (errors stay on screen) and the stats panel (Down / Info / Menu).
   `TrackPanel` (Up) picks the audio / subtitle track for the current video
-  (overriding the language preferences); `Subtitles` draws cues with
+  (overriding the language preferences) and has the brightness slider (kept
+  per video URL in `PlayerSettings`; orange where the scene's highlights
+  lose detail); `Subtitles` draws cues with
   Media3's `SubtitleView`. `SettingsScreen` edits the language lists and
   tunneling. `LibraryScreen` has the poster grid (`LibraryGrid`, used by
   `BrowseScreen` for library folders unless browsing raw files, and for
@@ -226,6 +232,14 @@ playback. With Media3's default DTS-HD passthrough buffer (1 s) the audio
 underran for 3-4 s after each tunneled start and seek, long enough for that
 detector to turn tunneling off; `createPlayer` uses 250 ms (no underruns,
 tunneled or not).
+
+Brightness of HDR video can only be changed through Dolby Vision metadata:
+what the GPU draws is limited to 1080p (`ro.surface_flinger.max_graphics_width`).
+Scaling the RPU's color matrix visibly worked on the TV; the app changes the
+luma curve instead, as that cannot clip. Screenshots do not show the effect.
+Don't rely on the peaks films state (level 1, MaxCLL): some are far too high
+or too low, and many are missing. Check RPU changes with `dovi_tool info`.
+Not covered: HLG, and HDR10 in AV1 / VP9.
 
 ## Development environment
 

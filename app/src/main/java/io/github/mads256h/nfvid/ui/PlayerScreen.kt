@@ -66,6 +66,7 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import io.github.mads256h.nfvid.data.PlayerSettings
 import io.github.mads256h.nfvid.data.WatchHistory
+import io.github.mads256h.nfvid.player.DolbyVisionBrightness
 import io.github.mads256h.nfvid.player.PlaybackDiagnostics
 import io.github.mads256h.nfvid.player.TransferMonitor
 import io.github.mads256h.nfvid.player.createPlayer
@@ -76,6 +77,7 @@ import okhttp3.OkHttpClient
 
 private const val CONTROLS_TIMEOUT_MS = 4_000L
 private const val PROGRESS_SAVE_MS = 10_000L
+private const val BRIGHTNESS_RESTART_MS = 800L
 private const val TAG = "nfvid.Player"
 
 /**
@@ -102,7 +104,8 @@ fun PlayerScreen(
     val context = LocalContext.current
     val view = LocalView.current
     val transfers = remember { TransferMonitor() }
-    val player = remember { createPlayer(context.applicationContext, httpClient, transfers) }
+    val brightness = remember { DolbyVisionBrightness() }
+    val player = remember { createPlayer(context.applicationContext, httpClient, brightness, transfers) }
     val diagnostics = remember(player) {
         PlaybackDiagnostics(player, view.display, transfers).also(player::addAnalyticsListener)
     }
@@ -129,12 +132,25 @@ fun PlayerScreen(
             .build()
         if (player.mediaItemCount == 0) {
             // Resume where the video was left, unless asked to start over.
+            brightness.level = settings.brightness(url)
             val start = if (fromStart) 0L else history.state(url)?.takeIf { it.resumeFraction != null }?.positionMs ?: 0L
             if (start > 0) Log.i(TAG, "Resuming at ${formatTime(start)}")
             player.setMediaItem(MediaItem.fromUri(url.toString()), start)
             player.prepare()
             player.playWhenReady = true
         }
+    }
+    // HDR10 video needs another decoder to be brightened, or to go back. Wait
+    // until the slider rests, as this rebuffers.
+    LaunchedEffect(brightness.needsRestart) {
+        if (!brightness.needsRestart) return@LaunchedEffect
+        delay(BRIGHTNESS_RESTART_MS)
+        diagnostics.expectRebuffer("Brightness change")
+        player.stop()
+        player.prepare()
+    }
+    LaunchedEffect(brightness.failed) {
+        if (brightness.failed) diagnostics.reportBrightnessFailed()
     }
     // Resume position and watched mark: saved while playing, on pause, at the
     // end and on leaving. Only once something played, so a video that fails
@@ -286,7 +302,7 @@ fun PlayerScreen(
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter),
         ) {
-            Controls(player, title, state, issueCount = diagnostics.issues.size)
+            Controls(player, title, state, issueCount = diagnostics.issues.size, brightness.available)
         }
 
         if (error != null) ErrorPanel(error, Modifier.align(Alignment.Center))
@@ -294,7 +310,7 @@ fun PlayerScreen(
         // Overscan-safe insets, as in TvScreen.
         val safe = Modifier.padding(horizontal = 48.dp, vertical = 27.dp)
         if (statsVisible) {
-            StatsPanel(diagnostics, view.display, safe.align(Alignment.TopStart))
+            StatsPanel(diagnostics, brightness, view.display, safe.align(Alignment.TopStart))
         } else {
             IssueToast(diagnostics, safe.align(Alignment.TopEnd))
         }
@@ -302,6 +318,11 @@ fun PlayerScreen(
         if (tracksVisible) {
             TrackPanel(
                 player,
+                brightness,
+                onBrightness = {
+                    brightness.level = it
+                    scope.launch { settings.setBrightness(url, it) }
+                },
                 onSelect = { diagnostics.expectRebuffer("Track change") },
                 onDismiss = { tracksVisible = false },
                 modifier = safe.align(Alignment.TopEnd).focusRequester(panelFocus),
@@ -338,7 +359,7 @@ private fun rememberPlayerState(player: Player, onEnded: () -> Unit): PlayerUiSt
 
 @OptIn(UnstableApi::class)
 @Composable
-private fun Controls(player: Player, title: String, state: PlayerUiState, issueCount: Int) {
+private fun Controls(player: Player, title: String, state: PlayerUiState, issueCount: Int, hasBrightness: Boolean) {
     // Only ticks while the controls are shown.
     val progress = rememberProgressStateWithTickInterval(player, tickIntervalMs = 500)
     Column(
@@ -361,7 +382,8 @@ private fun Controls(player: Player, title: String, state: PlayerUiState, issueC
                 buildString {
                     append(if (state.isPlaying) "Playing" else "Paused")
                     if (issueCount > 0) append(" · $issueCount issue${if (issueCount == 1) "" else "s"}")
-                    append(" · ▲ tracks · ▼ stats")
+                    append(if (hasBrightness) " · ▲ tracks, brightness" else " · ▲ tracks")
+                    append(" · ▼ stats")
                 },
                 style = MaterialTheme.typography.bodyMedium,
                 color = Color.White,

@@ -4,7 +4,13 @@ import androidx.activity.compose.BackHandler
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -18,6 +24,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.Key
@@ -38,20 +45,30 @@ import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.ui.SubtitleView
 import androidx.tv.material3.ListItem
+import androidx.tv.material3.LocalContentColor
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import io.github.mads256h.nfvid.player.DolbyVisionBrightness
 import io.github.mads256h.nfvid.player.MediaDescriptions
 
 /**
  * Audio and subtitle tracks of the current video. Choosing one overrides the
- * language preferences for this video only. Back closes the panel.
+ * language preferences for this video only. HDR videos also get a
+ * [brightness] slider on top. Back closes the panel.
  *
  * @param onSelect called before a selection changes, which makes the player
  *   rebuffer.
  */
 @OptIn(UnstableApi::class)
 @Composable
-fun TrackPanel(player: Player, onSelect: () -> Unit, onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+fun TrackPanel(
+    player: Player,
+    brightness: DolbyVisionBrightness,
+    onBrightness: (Int) -> Unit,
+    onSelect: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val tracks by rememberTracks(player)
     // Back as a key too: with focus inside the panel, Compose otherwise uses the
     // first Back press to clear focus, and only the second reaches BackHandler.
@@ -65,14 +82,16 @@ fun TrackPanel(player: Player, onSelect: () -> Unit, onDismiss: () -> Unit, modi
     val initialAudio = audio.indexOfFirst { it.isSelected }
     // Start scrolled to that row: a lazy list has not composed rows below the
     // screen, and a focus request for one of them would be lost (leaving
-    // nothing in the panel focused). Rows: "Audio", the audio tracks,
-    // "Subtitles", "Off", the subtitle tracks.
+    // nothing in the panel focused). Rows: "Picture" and the brightness (HDR
+    // only), "Audio", the audio tracks, "Subtitles", "Off", the
+    // subtitle tracks. The top stays in view when that row fits below it.
+    val initialRow = (if (brightness.available) 2 else 0) + if (initialAudio >= 0) {
+        1 + audio.take(initialAudio).sumOf { it.length }
+    } else {
+        2 + audio.sumOf { it.length }
+    }
     val listState = rememberLazyListState(
-        initialFirstVisibleItemIndex = if (initialAudio >= 0) {
-            audio.take(initialAudio).sumOf { it.length }
-        } else {
-            audio.sumOf { it.length } + 1
-        },
+        initialFirstVisibleItemIndex = if (initialRow <= 3) 0 else initialRow - 1,
     )
     InitialFocus(initial)
 
@@ -98,6 +117,10 @@ fun TrackPanel(player: Player, onSelect: () -> Unit, onDismiss: () -> Unit, modi
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        if (brightness.available) {
+            item(key = "picture") { Header("Picture") }
+            item(key = "brightness") { BrightnessItem(brightness.level, brightness.safeLevel, onBrightness) }
+        }
         item(key = "audio") { Header("Audio") }
         audio.forEachIndexed { groupIndex, group ->
             for (i in 0 until group.length) {
@@ -143,6 +166,8 @@ fun TrackPanel(player: Player, onSelect: () -> Unit, onDismiss: () -> Unit, modi
     }
 }
 
+private val HighlightWarning = Color(0xFFF57C00)
+
 @Composable
 private fun Header(text: String) {
     Text(
@@ -169,6 +194,59 @@ private fun TrackItem(label: String, selected: Boolean, supported: Boolean, onCl
         },
         leadingContent = { Text(if (selected) "✓" else " ") },
         modifier = modifier,
+    )
+}
+
+/**
+ * The brightness slider: left / right change it, OK resets it. The part above
+ * [safeLevel], where the scene's highlights start to lose detail, is orange.
+ */
+@Composable
+private fun BrightnessItem(level: Int, safeLevel: Int, onChange: (Int) -> Unit) {
+    ListItem(
+        selected = false,
+        onClick = { onChange(0) },
+        headlineContent = { Text("Brightness: ${if (level == 0) "unchanged" else "+$level"}") },
+        supportingContent = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(6.dp)
+                        .background(LocalContentColor.current.copy(alpha = 0.25f), RoundedCornerShape(3.dp)),
+                ) {
+                    // The orange zone shows faintly until the level reaches it.
+                    val max = DolbyVisionBrightness.MAX_LEVEL.toFloat()
+                    Row(Modifier.fillMaxSize().clip(RoundedCornerShape(3.dp))) {
+                        val parts = listOf(
+                            minOf(level, safeLevel) to LocalContentColor.current,
+                            safeLevel - level to Color.Transparent,
+                            level - safeLevel to HighlightWarning,
+                            DolbyVisionBrightness.MAX_LEVEL - maxOf(level, safeLevel) to HighlightWarning.copy(alpha = 0.4f),
+                        )
+                        for ((width, color) in parts) {
+                            if (width > 0) Box(Modifier.weight(width / max).fillMaxHeight().background(color))
+                        }
+                    }
+                }
+                if (level > safeLevel) {
+                    Text("Highlights in this scene lose some detail", color = HighlightWarning)
+                } else {
+                    Text("◀ ▶ change · OK resets · kept for this video")
+                }
+            }
+        },
+        leadingContent = { Text(" ") },
+        modifier = Modifier.onPreviewKeyEvent {
+            val step = when (it.key) {
+                Key.DirectionLeft -> -1
+                Key.DirectionRight -> 1
+                else -> return@onPreviewKeyEvent false
+            }
+            val next = (level + step).coerceIn(0, DolbyVisionBrightness.MAX_LEVEL)
+            if (it.type == KeyEventType.KeyDown && next != level) onChange(next)
+            true
+        },
     )
 }
 

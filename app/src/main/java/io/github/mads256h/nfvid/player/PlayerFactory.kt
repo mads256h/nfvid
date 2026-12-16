@@ -27,11 +27,18 @@ private const val TAG = "nfvid.Player"
  * Creates the ExoPlayer used for all playback: hardware (MediaCodec) video
  * decoders first, FFmpeg software decoders (nextlib) only for formats no
  * MediaCodec decoder supports, media loaded through the app's shared
- * [httpClient].
+ * [httpClient]. [brightness] brightens Dolby Vision video.
  */
 @OptIn(UnstableApi::class)
-fun createPlayer(context: Context, httpClient: OkHttpClient, transferListener: TransferListener? = null): ExoPlayer {
+fun createPlayer(
+    context: Context,
+    httpClient: OkHttpClient,
+    brightness: DolbyVisionBrightness,
+    transferListener: TransferListener? = null,
+): ExoPlayer {
     val renderers = object : NextRenderersFactory(context) {
+        override fun getCodecAdapterFactory() = brightness.wrap(super.getCodecAdapterFactory())
+
         override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean) =
             DefaultAudioSink.Builder(context)
                 .setEnableFloatOutput(enableFloatOutput)

@@ -276,6 +276,14 @@ class PlaybackDiagnostics(
         stallStartedAt = null
     }
 
+    /** The brightness setting does not work for this video (see DolbyVisionBrightness). */
+    fun reportBrightnessFailed() = report(
+        kind = "brightness-failed",
+        severity = Severity.Warning,
+        title = "Cannot change the brightness of this video",
+        detail = "Its Dolby Vision metadata is in an unknown form, or the decoder refused it, so it plays unchanged",
+    )
+
     private fun checkTunneling() {
         val active = player.isTunnelingEnabled
         if (active != tunnelingActive) {

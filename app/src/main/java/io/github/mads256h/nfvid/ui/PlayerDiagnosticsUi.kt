@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import io.github.mads256h.nfvid.player.DolbyVisionBrightness
 import io.github.mads256h.nfvid.player.MediaDescriptions
 import io.github.mads256h.nfvid.player.PlaybackDiagnostics
 import io.github.mads256h.nfvid.player.PlaybackIssue
@@ -87,7 +88,12 @@ fun IssueToast(diagnostics: PlaybackDiagnostics, modifier: Modifier = Modifier) 
 
 /** Everything known about the current playback, plus recent issues. Updates twice a second. */
 @Composable
-fun StatsPanel(diagnostics: PlaybackDiagnostics, display: Display?, modifier: Modifier = Modifier) {
+fun StatsPanel(
+    diagnostics: PlaybackDiagnostics,
+    brightness: DolbyVisionBrightness,
+    display: Display?,
+    modifier: Modifier = Modifier,
+) {
     var sample by remember { mutableStateOf(diagnostics.sample()) }
     var now by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(diagnostics) {
@@ -105,7 +111,13 @@ fun StatsPanel(diagnostics: PlaybackDiagnostics, display: Display?, modifier: Mo
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
-        statsLines(diagnostics, sample, display).forEach { (label, value) -> StatLine(label, value) }
+        statsLines(diagnostics, sample, display).forEach { (label, value) ->
+            StatLine(label, brightness.convertingDecoder?.takeIf { label == "Video decoder" } ?: value)
+        }
+        if (brightness.available) {
+            val note = if (brightness.convertingDecoder != null) ", HDR10 played as Dolby Vision" else ""
+            StatLine("Brightness", if (brightness.level == 0) "unchanged" else "+${brightness.level}$note")
+        }
         val issues = diagnostics.issues
         Text(
             if (issues.isEmpty()) "No issues" else "Issues (${issues.size}, newest first)",
