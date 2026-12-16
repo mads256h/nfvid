@@ -17,9 +17,7 @@ import androidx.media3.exoplayer.video.VideoFrameMetadataListener
  * Watches the HTTP transfers of the player's data source: picks the size of
  * the media file out of the response headers and measures download speed.
  *
- * Speed counts only time spent while the player wants data ([loading]): when
- * the buffer is full, ExoPlayer stops reading but keeps the connection open,
- * and that idle time says nothing about the network.
+ * Speed comes from the timing of the reads ([onRead]), see [SpeedMeter].
  *
  * Each request is logged when it ends (where in the file it started, how
  * much it read, how fast), under tag `nfvid.Player`: opening and seeking a
@@ -35,23 +33,13 @@ class TransferMonitor : TransferListener {
         private set
 
     /** Measured download speed in bit/s, 0 until known. */
-    @Volatile
-    var throughput = 0L
-        private set
+    val throughput get() = meter.speed
 
     /** Whether the player is currently trying to load; set from the main thread. */
     @Volatile
     var loading = false
-        set(value) {
-            if (value && !field) restartTiming = true
-            field = value
-        }
 
-    @Volatile
-    private var restartTiming = true
-    private var lastTransferNs = 0L
-    private var windowBytes = 0L
-    private var windowNs = 0L
+    private val meter = SpeedMeter()
 
     private var requestStartNs = 0L
     private var requestBytes = 0L
@@ -59,29 +47,16 @@ class TransferMonitor : TransferListener {
     override fun onTransferStart(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) {
         requestStartNs = SystemClock.elapsedRealtimeNanos()
         requestBytes = 0
-        restartTiming = true
         if (contentLength != null || source !is HttpDataSource) return
         contentLength = MediaDescriptions.totalLength(source.responseHeaders, dataSpec.position)
     }
 
     override fun onBytesTransferred(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean, bytesTransferred: Int) {
         requestBytes += bytesTransferred
-        val now = SystemClock.elapsedRealtimeNanos()
-        val since = now - lastTransferNs
-        lastTransferNs = now
-        if (restartTiming || !loading) {
-            restartTiming = false
-            return
-        }
-        windowBytes += bytesTransferred
-        windowNs += since
-        if (windowNs >= WINDOW_NS) {
-            val rate = windowBytes * 8 * 1_000_000_000L / windowNs
-            throughput = if (throughput == 0L) rate else (throughput * 2 + rate) / 3
-            windowBytes = 0
-            windowNs = 0
-        }
     }
+
+    /** [bytes] were read from the network, waiting from [startNs] to [endNs]. */
+    fun onRead(bytes: Int, startNs: Long, endNs: Long) = meter.read(bytes, startNs, endNs)
 
     override fun onTransferInitializing(source: DataSource, dataSpec: DataSpec, isNetwork: Boolean) = Unit
 
@@ -93,7 +68,6 @@ class TransferMonitor : TransferListener {
     }
 
     private companion object {
-        const val WINDOW_NS = 1_000_000_000L
         const val TAG = "nfvid.Player"
     }
 }

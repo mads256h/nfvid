@@ -7,7 +7,6 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.TransferListener
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -34,7 +33,7 @@ fun createPlayer(
     context: Context,
     httpClient: OkHttpClient,
     brightness: DolbyVisionBrightness,
-    transferListener: TransferListener? = null,
+    transfers: TransferMonitor,
 ): ExoPlayer {
     val renderers = object : NextRenderersFactory(context) {
         override fun getCodecAdapterFactory() = brightness.wrap(super.getCodecAdapterFactory())
@@ -59,7 +58,7 @@ fun createPlayer(
         .setEnableDecoderFallback(false)
         .setMediaCodecSelector(HardwareVideoCodecSelector)
     val mediaSources = DefaultMediaSourceFactory(
-        BufferedDataSource.Factory(OkHttpDataSource.Factory(httpClient).setTransferListener(transferListener)),
+        BufferedDataSource.Factory(OkHttpDataSource.Factory(httpClient).setTransferListener(transfers), transfers),
     )
     val audioAttributes = AudioAttributes.Builder()
         .setUsage(C.USAGE_MEDIA)

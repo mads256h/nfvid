@@ -147,7 +147,8 @@ Package `io.github.mads256h.nfvid`:
   `PlaybackDiagnostics` (AnalyticsListener: logs under tag `nfvid.Player`,
   holds the state for the stats panel and records `PlaybackIssue`s).
   `TransferMonitor` measures download speed and file size from the HTTP
-  transfers and logs each request; `FrameRateMonitor` measures the frame rate from frame
+  transfers and logs each request (`SpeedMeter`: leaves out the bursts read
+  from memory while the buffer is full); `FrameRateMonitor` measures the frame rate from frame
   timestamps (Matroska files usually don't declare one).
 - `arr/` — Sonarr / Radarr (API v3): `ArrClient` (one server; the API key
   comes from the server's `initialize.json`, so only the URL is set up, in
