@@ -154,6 +154,7 @@ class PlaybackDiagnostics(
      * after starting, playback begins with ~2.5 s buffered by design.
      */
     private var bufferWasHealthy = false
+    private val drain = DrainDetector()
     private val lastReportedAt = HashMap<String, Long>()
 
     /** Average bitrate of the file in bit/s, from its size and duration. */
@@ -222,19 +223,21 @@ class PlaybackDiagnostics(
             )
         }
 
-        val required = averageBitrate
-        val speed = sample.throughput
-        // Downloads ramp up after starting or seeking, and a slow download only
-        // matters when the buffer is not already comfortable.
-        val settled = SystemClock.elapsedRealtime() - lastStartOrSeekAt > SETTLE_MS
-        if (playing && settled && transfers.loading && sample.bufferedMs < COMFORTABLE_BUFFER_MS &&
-            required != null && speed > 0 && speed < required * BANDWIDTH_HEADROOM
+        // Downloads ramp up after starting or seeking; after that they are too
+        // slow only if the buffer shrinks while loading (see DrainDetector).
+        val now = SystemClock.elapsedRealtime()
+        val settled = now - lastStartOrSeekAt > SETTLE_MS
+        if (drain.update(now, playing && settled && transfers.loading, sample.bufferedMs) &&
+            sample.bufferedMs < COMFORTABLE_BUFFER_MS
         ) {
+            val speed = sample.throughput.takeIf { it > 0 }?.let { " at ${MediaDescriptions.mbps(it)}" } ?: ""
+            val video = averageBitrate?.let { ", video averages ${MediaDescriptions.mbps(it)}" } ?: ""
             report(
                 kind = "slow-network",
                 severity = Severity.Warning,
                 title = "Download too slow",
-                detail = "${MediaDescriptions.mbps(speed)} for a video averaging ${MediaDescriptions.mbps(required)}",
+                detail = "Buffer fell from ${drain.drainedFromMs / 1000} s to ${sample.bufferedMs / 1000} s " +
+                    "while downloading$speed$video",
                 minIntervalMs = 60_000,
             )
         }
@@ -522,6 +525,7 @@ class PlaybackDiagnostics(
 
     override fun onIsLoadingChanged(eventTime: AnalyticsListener.EventTime, isLoading: Boolean) {
         transfers.loading = isLoading
+        if (!isLoading) drain.pause()
     }
 
     override fun onLoadError(
@@ -586,9 +590,6 @@ class PlaybackDiagnostics(
         /** A stats line every 10 ticks (seconds) of playback, for measuring over adb. */
         private const val STATS_LOG_TICKS = 10
         private const val TUNNELED_FREEZE_TICKS = 3 // s, one tick per second
-
-        /** Warn when download speed is below this multiple of the average bitrate. */
-        private const val BANDWIDTH_HEADROOM = 1.2
 
         fun hdrTypeNames(types: IntArray): String = types.joinToString(", ") {
             when (it) {

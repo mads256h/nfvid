@@ -156,6 +156,9 @@ Package `io.github.mads256h.nfvid`:
   transfers and logs each request (`SpeedMeter`: leaves out the bursts read
   from memory while the buffer is full); `FrameRateMonitor` measures the frame rate from frame
   timestamps (Matroska files usually don't declare one).
+  `DrainDetector` decides when downloads are too slow: the buffer shrank
+  over 30 s of uninterrupted loading (comparing speed with the bitrate
+  warned constantly on WiFi, whose speed comes in bursts).
   `SurroundEncoding` (the DTS setting): wraps the audio sink
   (`SurroundEncodingAudioSink`); unless DTS is passed through it tells the
   player DTS is unsupported, so it is decoded, and in Dolby Digital mode
