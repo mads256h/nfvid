@@ -73,7 +73,7 @@ fun createPlayer(
         .setMediaCodecSelector(HardwareVideoCodecSelector)
     val mediaSources = DefaultMediaSourceFactory(
         BufferedDataSource.Factory(OkHttpDataSource.Factory(httpClient).setTransferListener(transfers), transfers),
-        profile7.wrap(DefaultExtractorsFactory()),
+        profile7.wrap(MatroskaZlib.wrap(DefaultExtractorsFactory())),
     )
     val audioAttributes = AudioAttributes.Builder()
         .setUsage(C.USAGE_MEDIA)

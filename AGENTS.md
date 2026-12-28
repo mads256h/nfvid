@@ -159,6 +159,12 @@ Package `io.github.mads256h.nfvid`:
   `DrainDetector` decides when downloads are too slow: the buffer shrank
   over 30 s of uninterrupted loading (comparing speed with the bitrate
   warned constantly on WiFi, whose speed comes in bursts).
+  `MatroskaZlib` wraps the extractors factory: Media3's Matroska extractor
+  only supports header stripping and refused whole files with a
+  zlib-compressed track ("ContentCompAlgo 0 not supported"; mkvmerge
+  compresses PGS subtitles so), and passed tracks with an empty
+  ContentCompression (zlib, the default) on still compressed. Its subclass
+  inflates those tracks' samples (`InflatingTrackOutput`).
   `SurroundEncoding` (the DTS setting): wraps the audio sink
   (`SurroundEncodingAudioSink`); unless DTS is passed through it tells the
   player DTS is unsupported, so it is decoded, and in Dolby Digital mode
