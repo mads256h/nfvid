@@ -221,10 +221,12 @@ Philips Google TV (TA5), Android 14, MediaTek MT9972, wired Ethernet
 remuxes, which then stall), reachable with `adb` on the LAN. Hardware decoders: H.264, HEVC, Dolby
 Vision (several decoders; profile 8.6 verified), AV1, VP9, MPEG-2, MPEG-4.
 **No VC-1 decoder** (neither hardware nor platform software), so VC-1
-Blu-ray remuxes play through the FFmpeg fallback, which is too slow for
-real time: FFmpeg's VC-1 decoder is single threaded and the CPU is a
-4-core Cortex-A73 running 32-bit (armeabi-v7a) userspace. The work on this,
-with measurements and tools, is tracked in [PERFORMANCE.md](PERFORMANCE.md).
+Blu-ray remuxes play through the FFmpeg fallback. That only became fast
+enough for real time through the work in [PERFORMANCE.md](PERFORMANCE.md)
+(with measurements and tools): FFmpeg's VC-1 decoder is single threaded
+and the CPU is a 4-core Cortex-A73 running 32-bit (armeabi-v7a) userspace.
+Test VC-1 changes with Planet Earth S01E01, also at 22:13–22:17 (only P
+frames, the hardest part found), with a release build.
 Passthrough of AC-3, E-AC-3, DTS-HD and TrueHD works.
 
 Audio goes to a JBL Bar 500 on HDMI eARC, which can't play DTS, although
@@ -331,7 +333,10 @@ fails with a message when needed):
   `git -C third_party/nextlib diff HEAD -- . ':(exclude)gradle/libs.versions.toml'`,
   after `git add -N` for new files), DTS Express decoding, the VC-1 decoder and
   the VC-1 speed-ups (timestamps, two decoder instances in
-  `split_decoder.h`, skipping B frames when late), builds only the ARM ABIs
+  `split_decoder.h`, a decoder lead of up to 40 frames, waiting for a lead
+  after starts and seeks, skipping the P frames' loop filter while the lead
+  is short and B frames when late), YV12 rendering to the surface (no
+  swscale RGBA conversion for SDR 4:2:0), builds only the ARM ABIs
   (so no FFmpeg on the x86 emulator), uses the JDK from the flake, applies
   the FFmpeg source patches in `third_party/patches/ffmpeg` and skips the
   native build when its output is up to date (setup.sh and those patches

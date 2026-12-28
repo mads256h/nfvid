@@ -389,10 +389,19 @@ index 0000000..23163cf
 +
 +}
 diff --git a/media3ext/src/main/cpp/ffvideo.cpp b/media3ext/src/main/cpp/ffvideo.cpp
-index 680829a..9c37edc 100644
+index 680829a..23ec660 100644
 --- a/media3ext/src/main/cpp/ffvideo.cpp
 +++ b/media3ext/src/main/cpp/ffvideo.cpp
-@@ -10,6 +10,7 @@
+@@ -3,6 +3,8 @@
+ #include <jni.h>
+ #include <cstdlib>
+ #include <android/native_window_jni.h>
++#include <android/data_space.h>
++#include <dlfcn.h>
+ #include <algorithm>
+ #include <array>
+ #include <climits>
+@@ -10,6 +12,7 @@
  #include <deque>
  #include <memory>
  #include "ffcommon.h"
@@ -400,7 +409,71 @@ index 680829a..9c37edc 100644
  
  extern "C" {
  #ifdef __cplusplus
-@@ -261,6 +262,10 @@ struct JniContext {
+@@ -22,6 +25,7 @@ extern "C" {
+ #include <libavcodec/avcodec.h>
+ #include <libavutil/channel_layout.h>
+ #include <libavutil/error.h>
++#include <libavutil/imgutils.h>
+ #include <libavutil/opt.h>
+ #include <libswresample/swresample.h>
+ #include <libswscale/swscale.h>
+@@ -76,6 +80,55 @@ static const int VIDEO_DECODER_END_OF_STREAM = -4;
+ // Media3 C.VIDEO_OUTPUT_MODE_SURFACE_YUV.
+ constexpr int kOutputModeSurface = 1;
+ 
++// android.graphics.ImageFormat.YV12 (HAL_PIXEL_FORMAT_YV12).
++constexpr int32_t kWindowFormatYV12 = 0x32315659;
++
++// Plain 8-bit 4:2:0 SDR frames go to the window as YV12, a plane copy: converting
++// them to RGBA with swscale took ~14 ms per 1080p frame on the playback thread
++// (a Cortex-A73), a third of a core at 25 fps that software decoding needs.
++// The compositor converts YUV with the dataspace set below.
++static bool CanRenderYv12(const AVFrame *frame, int rotation) {
++    return rotation == 0 && frame->format == AV_PIX_FMT_YUV420P &&
++           frame->color_range != AVCOL_RANGE_JPEG &&
++           frame->color_trc != AVCOL_TRC_SMPTE2084 && frame->color_trc != AVCOL_TRC_ARIB_STD_B67 &&
++           frame->colorspace != AVCOL_SPC_BT2020_NCL && frame->colorspace != AVCOL_SPC_BT2020_CL &&
++           frame->width % 2 == 0 && frame->height % 2 == 0;
++}
++
++// The same matrix the RGBA path uses (BT.709 when unknown), limited range.
++static int32_t Yv12DataSpace(const AVFrame *frame) {
++    switch (frame->colorspace) {
++        case AVCOL_SPC_BT470BG: return ADATASPACE_BT601_625;
++        case AVCOL_SPC_SMPTE170M: return ADATASPACE_BT601_525;
++        default: return ADATASPACE_BT709;
++    }
++}
++
++// ANativeWindow_setBuffersDataSpace is API 28; the library supports API 23.
++static int SetWindowDataSpace(ANativeWindow *window, int32_t dataspace) {
++    using SetDataSpace = int32_t (*)(ANativeWindow *, int32_t);
++    static const auto set_data_space = reinterpret_cast<SetDataSpace>(
++            dlsym(RTLD_DEFAULT, "ANativeWindow_setBuffersDataSpace"));
++    return set_data_space ? set_data_space(window, dataspace) : -1;
++}
++
++// Copies a YUV420P frame into a locked YV12 window buffer (Y, then Cr, then Cb;
++// chroma stride aligned to 16 bytes, as Android defines YV12).
++static bool CopyToYv12(const AVFrame *frame, const ANativeWindow_Buffer &buffer) {
++    if (!buffer.bits || buffer.format != kWindowFormatYV12 || buffer.stride % 16 ||
++        buffer.width < frame->width || buffer.height < frame->height) {
++        return false;
++    }
++    auto *y = static_cast<uint8_t *>(buffer.bits);
++    const int chroma_stride = FFALIGN(buffer.stride / 2, 16);
++    uint8_t *cr = y + static_cast<ptrdiff_t>(buffer.stride) * buffer.height;
++    uint8_t *cb = cr + static_cast<ptrdiff_t>(chroma_stride) * (buffer.height / 2);
++    av_image_copy_plane(y, buffer.stride, frame->data[0], frame->linesize[0], frame->width, frame->height);
++    av_image_copy_plane(cb, chroma_stride, frame->data[1], frame->linesize[1], frame->width / 2, frame->height / 2);
++    av_image_copy_plane(cr, chroma_stride, frame->data[2], frame->linesize[2], frame->width / 2, frame->height / 2);
++    return true;
++}
++
+ // Media3's GL renderer uses BT.709 when the matrix is unknown.
+ static int GetOutputColorspace(AVColorSpace colorspace) {
+     switch (colorspace) {
+@@ -261,6 +314,10 @@ struct JniContext {
      bool hdr10{};
      ~JniContext() {
          ClearPendingFrames();
@@ -411,7 +484,7 @@ index 680829a..9c37edc 100644
          releaseContext(codecContext);
      }
  
-@@ -269,8 +274,45 @@ struct JniContext {
+@@ -269,8 +326,53 @@ struct JniContext {
          pendingFrames.clear();
      }
  
@@ -436,6 +509,14 @@ index 680829a..9c37edc 100644
 +        else codecContext->skip_frame = skip ? AVDISCARD_NONREF : AVDISCARD_DEFAULT;
 +    }
 +
++    // Also skips the loop filter of P frames (VC-1), while decoding is short of time: the
++    // error this leaves in reference frames lasts until the next I frame.
++    void SetSkipPredictedLoopFilter(bool skip) {
++        const AVDiscard value = skip ? AVDISCARD_NONKEY : base_skip_loop_filter;
++        if (split) split->SetSkipLoopFilter(value);
++        else codecContext->skip_loop_filter = value;
++    }
++
 +    void ResetLostFrames() {
 +        packetsSent = 0;
 +        framesReceived = 0;
@@ -457,7 +538,7 @@ index 680829a..9c37edc 100644
          int result;
          while ((result = avcodec_send_packet(codecContext, packet)) == AVERROR(EAGAIN)) {
              // FFmpeg has not accepted this packet. Preserve queued output and retry
-@@ -298,17 +340,31 @@ struct JniContext {
+@@ -298,17 +400,31 @@ struct JniContext {
              return result == AVERROR_INVALIDDATA ? VIDEO_DECODER_ERROR_INVALID_DATA
                                                   : VIDEO_DECODER_ERROR_OTHER;
          }
@@ -492,7 +573,17 @@ index 680829a..9c37edc 100644
      }
  
      void ReleaseSurface(JNIEnv *env) {
-@@ -346,7 +402,13 @@ struct JniContext {
+@@ -324,6 +440,9 @@ struct JniContext {
+         connected_as_cpu = false;
+         native_window_width = 0;
+         native_window_height = 0;
++        native_window_format = 0;
++        native_window_dataspace = -1;
++        yv12_failed = false;
+     }
+ 
+     bool MaybeAcquireNativeWindow(JNIEnv *env, jobject new_surface) {
+@@ -346,9 +465,16 @@ struct JniContext {
      jmethodID init_method{};
  
      AVCodecContext *codecContext{};
@@ -505,9 +596,18 @@ index 680829a..9c37edc 100644
 +    bool countingLost = false;
      // Decoding and rendering run on different threads.
      ScaleContext renderContext;
++    AVDiscard base_skip_loop_filter = AVDISCARD_DEFAULT;
      ScaleContext yuvContext;
-@@ -358,29 +420,23 @@ struct JniContext {
+ 
+     ANativeWindow *native_window = nullptr;
+@@ -356,31 +482,29 @@ struct JniContext {
+     int native_window_width = 0;
+     int native_window_height = 0;
      bool connected_as_cpu = false;
++    int32_t native_window_format = 0;
++    int32_t native_window_dataspace = -1;
++    // The window didn't give out YV12 buffers: RGBA from then on.
++    bool yv12_failed = false;
  };
  
 -JniContext *createVideoContext(JNIEnv *env,
@@ -543,7 +643,7 @@ index 680829a..9c37edc 100644
      }
  
      if (width > 0 && height > 0) {
-@@ -391,11 +447,47 @@ JniContext *createVideoContext(JNIEnv *env,
+@@ -391,11 +515,48 @@ JniContext *createVideoContext(JNIEnv *env,
      // Keep dav1d's frame threading enabled. DrainingDecoder handles delayed output
      // and drains every frame at EOS instead of forcing one frame per input.
      codecContext->err_recognition = AV_EF_IGNORE_ERR;
@@ -579,6 +679,7 @@ index 680829a..9c37edc 100644
 +    const int instances = codec->id == AV_CODEC_ID_VC1 && threads >= 2 ? 2 : 1;
 +    jniContext->codecContext = openVideoContext(codec, extraDataPointer, extraDataSize, threads, width, height);
 +    if (!jniContext->codecContext) return nullptr;
++    jniContext->base_skip_loop_filter = jniContext->codecContext->skip_loop_filter;
 +    if (instances > 1) {
 +        std::vector<AVCodecContext *> contexts{jniContext->codecContext};
 +        for (int i = 1; i < instances; i++) {
@@ -591,7 +692,7 @@ index 680829a..9c37edc 100644
  
      // Populate JNI References.
      jclass outputBufferClass = env->FindClass(
-@@ -442,11 +534,24 @@ Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpe
+@@ -442,11 +603,31 @@ Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpe
          return 0L;
      }
  
@@ -609,6 +710,13 @@ index 680829a..9c37edc 100644
 +}
 +
 +extern "C"
++JNIEXPORT void JNICALL
++Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpegSetSkipPredictedLoopFilter(
++        JNIEnv *, jobject, jlong jContext, jboolean skip) {
++    reinterpret_cast<JniContext *>(jContext)->SetSkipPredictedLoopFilter(skip);
++}
++
++extern "C"
 +JNIEXPORT jlong JNICALL
 +Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpegGetLostFrames(
 +        JNIEnv *, jobject, jlong jContext) {
@@ -618,7 +726,85 @@ index 680829a..9c37edc 100644
  extern "C"
  JNIEXPORT void JNICALL
  Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpegRelease(JNIEnv *env, jobject thiz,
-@@ -537,7 +642,8 @@ Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpe
+@@ -491,29 +672,60 @@ Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpe
+         displayed_height = quarter_turn ? reduced.width : reduced.height;
+     }
+ 
+-    if (jniContext->native_window_width != displayed_width ||
+-        jniContext->native_window_height != displayed_height) {
+-        // RGBA is a public NDK window format; YV12 CPU buffers are not portable
+-        // across Surface producers (including the emulator's graphics backend).
+-        if (ANativeWindow_setBuffersGeometry(jniContext->native_window,
+-                displayed_width, displayed_height, WINDOW_FORMAT_RGBA_8888)) {
++    // RGBA is a public NDK window format; YV12 CPU buffers are not portable
++    // across Surface producers (including the emulator's graphics backend), so
++    // a window that fails with YV12 gets RGBA.
++    bool yv12 = !jniContext->yv12_failed && CanRenderYv12(frame, rotation_degrees);
++    ANativeWindow_Buffer buffer;
++    int result;
++    while (true) {
++        const int32_t format = yv12 ? kWindowFormatYV12 : WINDOW_FORMAT_RGBA_8888;
++        if (jniContext->native_window_width != displayed_width ||
++            jniContext->native_window_height != displayed_height ||
++            jniContext->native_window_format != format) {
++            if (ANativeWindow_setBuffersGeometry(jniContext->native_window,
++                    displayed_width, displayed_height, format)) {
++                return VIDEO_DECODER_ERROR_OTHER;
++            }
++            jniContext->native_window_width = displayed_width;
++            jniContext->native_window_height = displayed_height;
++            jniContext->native_window_format = format;
++        }
++        if (yv12) {
++            const int32_t dataspace = Yv12DataSpace(frame);
++            if (jniContext->native_window_dataspace != dataspace) {
++                SetWindowDataSpace(jniContext->native_window, dataspace);
++                jniContext->native_window_dataspace = dataspace;
++            }
++        }
++        result = ANativeWindow_lock(jniContext->native_window, &buffer, nullptr);
++        if (result == -19) {
++            jniContext->ReleaseSurface(env);
++            return VIDEO_DECODER_SUCCESS;
++        }
++        if (!yv12 || (!result && buffer.format == kWindowFormatYV12)) break;
++        // No YV12 buffers: render this frame and all later ones as RGBA.
++        LOGE("The surface doesn't take YV12 buffers (lock %d, format %d): rendering RGBA",
++             result, result ? 0 : buffer.format);
++        if (!result) {
++            jniContext->connected_as_cpu = true;
++            if (buffer.format == WINDOW_FORMAT_RGBA_8888) break;
++            jniContext->connected_as_cpu = DiscardLockedBuffer(jniContext->native_window) != 0;
++            jniContext->ReleaseSurface(env);
+             return VIDEO_DECODER_ERROR_OTHER;
+         }
+-        jniContext->native_window_width = displayed_width;
+-        jniContext->native_window_height = displayed_height;
+-    }
+-
+-    ANativeWindow_Buffer buffer;
+-    int result = ANativeWindow_lock(jniContext->native_window, &buffer, nullptr);
+-    if (result == -19) {
+-        jniContext->ReleaseSurface(env);
+-        return VIDEO_DECODER_SUCCESS;
++        jniContext->yv12_failed = true;
++        yv12 = false;
+     }
+     if (result) return VIDEO_DECODER_ERROR_OTHER;
+     jniContext->connected_as_cpu = true;
++    if (yv12 && buffer.format != kWindowFormatYV12) {
++        jniContext->yv12_failed = true;
++        yv12 = false;
++    }
+ 
+-    bool converted = false;
+-    if (buffer.bits && buffer.format == WINDOW_FORMAT_RGBA_8888 &&
++    bool converted = yv12 && CopyToYv12(frame, buffer);
++    if (!yv12 && buffer.bits && buffer.format == WINDOW_FORMAT_RGBA_8888 &&
+         buffer.width >= displayed_width && buffer.height >= displayed_height &&
+         buffer.stride >= buffer.width && buffer.stride <= INT_MAX / 4) {
+         uint8_t *dest[] = {static_cast<uint8_t *>(buffer.bits), nullptr, nullptr, nullptr};
+@@ -537,7 +749,8 @@ Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpe
                                                                                   jlong jContext,
                                                                                   jobject encoded_data,
                                                                                   jint length,
@@ -628,7 +814,7 @@ index 680829a..9c37edc 100644
      auto *const jniContext = reinterpret_cast<JniContext *>(jContext);
  
      if (!encoded_data) return jniContext->SendPacket(nullptr);
-@@ -548,11 +654,21 @@ Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpe
+@@ -548,11 +761,21 @@ Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpe
      }
      memset(inputBuffer + length, 0, AV_INPUT_BUFFER_PADDING_SIZE);
      AVPacket packet{};
@@ -652,7 +838,7 @@ index 680829a..9c37edc 100644
  
      // Queue input data.
      int result = jniContext->SendPacket(&packet);
-@@ -590,7 +706,8 @@ Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpe
+@@ -590,7 +813,8 @@ Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpe
          if (frame->color_trc == AVCOL_TRC_UNSPECIFIED) frame->color_trc = AVCOL_TRC_SMPTE2084;
      }
  
@@ -664,10 +850,10 @@ index 680829a..9c37edc 100644
      if (env->ExceptionCheck()) {
 diff --git a/media3ext/src/main/cpp/split_decoder.h b/media3ext/src/main/cpp/split_decoder.h
 new file mode 100644
-index 0000000..6932aaf
+index 0000000..6eac8e5
 --- /dev/null
 +++ b/media3ext/src/main/cpp/split_decoder.h
-@@ -0,0 +1,301 @@
+@@ -0,0 +1,311 @@
 +// Decodes a stream with B frames on several cores (nfvid, see PERFORMANCE.md, T9).
 +//
 +// FFmpeg decoders without threading (VC-1) use one core. B frames are never
@@ -701,7 +887,8 @@ index 0000000..6932aaf
 +    static constexpr int64_t kMaxLag = 4;
 +
 +    // Takes ownership of the opened contexts; contexts[0] is the main one.
-+    explicit SplitDecoder(std::vector<AVCodecContext *> contexts) {
++    explicit SplitDecoder(std::vector<AVCodecContext *> contexts)
++        : skip_loop_filter_(contexts[0]->skip_loop_filter) {
 +        for (size_t i = 0; i < contexts.size(); i++) {
 +            auto worker = std::make_unique<Worker>();
 +            worker->context = contexts[i];
@@ -741,6 +928,7 @@ index 0000000..6932aaf
 +        size_t owner = 0;
 +        if (packet && !(packet->flags & AV_PKT_FLAG_KEY)) owner = (non_key_count_++) % count;
 +        const bool skip_all = skip_non_ref_.load();
++        const AVDiscard skip_loop_filter = skip_loop_filter_.load();
 +        if (!packet) {
 +            std::lock_guard<std::mutex> lock(mutex_);
 +            draining_index_ = index;
@@ -756,12 +944,13 @@ index 0000000..6932aaf
 +                }
 +            }
 +            std::lock_guard<std::mutex> lock(mutex_);
-+            workers_[i]->jobs.push_back({copy, index, skip_all || owner != i, packet == nullptr});
++            workers_[i]->jobs.push_back({copy, index, skip_all || owner != i, skip_loop_filter, packet == nullptr});
 +        }
 +        changed_.notify_all();
 +
 +        Worker *main = workers_[0].get();
 +        main->context->skip_frame = skip_all || owner != 0 ? AVDISCARD_NONREF : AVDISCARD_DEFAULT;
++        main->context->skip_loop_filter = skip_loop_filter;
 +        const int result = Decode(main, packet, index, /* keep_reference_frames= */ true);
 +
 +        std::unique_lock<std::mutex> lock(mutex_);
@@ -819,6 +1008,10 @@ index 0000000..6932aaf
 +    // Skips all non-reference frames (to catch up when decoding is too slow).
 +    void SetSkipNonReferenceFrames(bool skip) { skip_non_ref_ = skip; }
 +
++    // FFmpeg's skip_loop_filter for the following packets, the same in every instance (their
++    // reference frames must stay identical).
++    void SetSkipLoopFilter(AVDiscard skip) { skip_loop_filter_ = skip; }
++
 +    // Packets that produced no frame (skipped or undecodable) since the last flush.
 +    int64_t LostFrames() {
 +        std::lock_guard<std::mutex> lock(mutex_);
@@ -833,6 +1026,7 @@ index 0000000..6932aaf
 +        AVPacket *packet;  // nullptr with end_of_stream
 +        int64_t index;
 +        bool skip_non_ref;
++        AVDiscard skip_loop_filter;
 +        bool end_of_stream;
 +    };
 +
@@ -859,6 +1053,7 @@ index 0000000..6932aaf
 +                worker->busy = true;
 +            }
 +            worker->context->skip_frame = job.skip_non_ref ? AVDISCARD_NONREF : AVDISCARD_DEFAULT;
++            worker->context->skip_loop_filter = job.skip_loop_filter;
 +            Decode(worker, job.packet, job.index, /* keep_reference_frames= */ false);
 +            av_packet_free(&job.packet);
 +            {
@@ -955,6 +1150,7 @@ index 0000000..6932aaf
 +    std::condition_variable changed_;
 +    bool stopping_ = false;
 +    std::atomic<bool> skip_non_ref_{false};
++    std::atomic<AVDiscard> skip_loop_filter_;
 +
 +    // Owned by the caller's thread, except where noted.
 +    int64_t next_index_ = 0;
@@ -1101,24 +1297,28 @@ index f6d2ee4..140c32c 100644
        case MimeTypes.APPLICATION_VOBSUB -> "dvdsub";
        case MimeTypes.APPLICATION_DVBSUBS -> "dvbsub";
 diff --git a/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegVideoDecoder.java b/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegVideoDecoder.java
-index e23ccca..c32355d 100644
+index e23ccca..e569176 100644
 --- a/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegVideoDecoder.java
 +++ b/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegVideoDecoder.java
-@@ -48,6 +48,13 @@ final class FfmpegVideoDecoder extends
+@@ -48,6 +48,17 @@ final class FfmpegVideoDecoder extends
      @C.VideoOutputMode
      private volatile int outputMode;
  
 +    private volatile boolean skipNonReferenceFrames;
 +    private boolean appliedSkipNonReferenceFrames;
++    private volatile boolean skipPredictedLoopFilter;
++    private boolean appliedSkipPredictedLoopFilter;
 +    /** Packets that produced no frame (skipped or undecodable) since the last reset. */
 +    private volatile long lostFrames;
 +    /** Timestamp of the newest decoded frame, to tell how far decoding is ahead of playback. */
 +    private volatile long lastOutputTimeUs = C.TIME_UNSET;
++    /** Set before a flush: frames decoded until the decoder resets belong to the old position. */
++    private volatile boolean flushPending;
 +
      /**
       * Creates a Ffmpeg video Decoder.
       *
-@@ -112,7 +119,9 @@ final class FfmpegVideoDecoder extends
+@@ -112,7 +123,9 @@ final class FfmpegVideoDecoder extends
                  System.arraycopy(pps, 0, extraData, sps.length, pps.length);
                  return extraData;
              }
@@ -1129,7 +1329,7 @@ index e23ccca..c32355d 100644
                  return initializationData.get(0);
              }
              default -> {
-@@ -136,6 +145,28 @@ final class FfmpegVideoDecoder extends
+@@ -136,6 +149,50 @@ final class FfmpegVideoDecoder extends
          this.outputMode = outputMode;
      }
  
@@ -1146,9 +1346,31 @@ index e23ccca..c32355d 100644
 +        return skipNonReferenceFrames;
 +    }
 +
++    /**
++     * Whether to also skip the loop filter of predicted (P) frames, which are references: faster
++     * (VC-1: a quarter more P frames per second), at a small error that lasts until the next key
++     * frame.
++     */
++    public void setSkipPredictedLoopFilter(boolean skip) {
++        skipPredictedLoopFilter = skip;
++    }
++
++    public boolean isSkippingPredictedLoopFilter() {
++        return skipPredictedLoopFilter;
++    }
++
 +    /** The number of packets that produced no frame since the decoder was created or flushed. */
 +    public long getLostFrames() {
 +        return lostFrames;
++    }
++
++    /**
++     * Call before flushing the decoder: forgets the last output time, and ignores the times of
++     * frames still being decoded for the old position.
++     */
++    public void prepareFlush() {
++        flushPending = true;
++        lastOutputTimeUs = C.TIME_UNSET;
 +    }
 +
 +    public long getLastOutputTimeUs() {
@@ -1158,11 +1380,12 @@ index e23ccca..c32355d 100644
      @Override
      protected DecoderInputBuffer createInputBuffer() {
          return new DecoderInputBuffer(DecoderInputBuffer.BUFFER_REPLACEMENT_MODE_DIRECT, FfmpegLibrary.getInputBufferPaddingSize());
-@@ -174,17 +205,23 @@ final class FfmpegVideoDecoder extends
+@@ -174,17 +231,28 @@ final class FfmpegVideoDecoder extends
              throws FfmpegDecoderException {
          if (reset) {
              nativeContext = ffmpegReset(nativeContext);
 +            lastOutputTimeUs = C.TIME_UNSET;
++            flushPending = false;
              draining = false;
              firstSamplePending = false;
              if (nativeContext == 0) {
@@ -1172,6 +1395,10 @@ index e23ccca..c32355d 100644
 +        if (skipNonReferenceFrames != appliedSkipNonReferenceFrames) {
 +            appliedSkipNonReferenceFrames = skipNonReferenceFrames;
 +            ffmpegSetSkipNonReferenceFrames(nativeContext, appliedSkipNonReferenceFrames);
++        }
++        if (skipPredictedLoopFilter != appliedSkipPredictedLoopFilter) {
++            appliedSkipPredictedLoopFilter = skipPredictedLoopFilter;
++            ffmpegSetSkipPredictedLoopFilter(nativeContext, appliedSkipPredictedLoopFilter);
 +        }
          firstSamplePending |= inputBuffer.isFirstSample();
          if (!draining) {
@@ -1183,7 +1410,7 @@ index e23ccca..c32355d 100644
              if (result == VIDEO_DECODER_ERROR_INVALID_DATA) return false;
              if (result != VIDEO_DECODER_SUCCESS) {
                  throw new FfmpegDecoderException("ffmpegSendPacket error (see logcat).");
-@@ -193,6 +230,7 @@ final class FfmpegVideoDecoder extends
+@@ -193,6 +261,7 @@ final class FfmpegVideoDecoder extends
          }
  
          int result = ffmpegReceiveFrame(nativeContext, outputMode, outputBuffer, rotationDegrees);
@@ -1191,26 +1418,28 @@ index e23ccca..c32355d 100644
          if (result == VIDEO_DECODER_TRY_AGAIN) {
              if (draining) throw new FfmpegDecoderException("Decoder requested input after EOS.");
              return false;
-@@ -207,6 +245,7 @@ final class FfmpegVideoDecoder extends
+@@ -207,6 +276,7 @@ final class FfmpegVideoDecoder extends
          }
          // A delayed frame belongs to an earlier sample. Filter using its decoded PTS,
          // not the timestamp (or EOS marker) of the input which made it available.
-+        lastOutputTimeUs = outputBuffer.timeUs;
++        if (!flushPending) lastOutputTimeUs = outputBuffer.timeUs;
          outputBuffer.format = format;
          if (firstSamplePending) {
              outputBuffer.addFlag(C.BUFFER_FLAG_FIRST_SAMPLE);
-@@ -256,6 +295,10 @@ final class FfmpegVideoDecoder extends
+@@ -256,6 +326,12 @@ final class FfmpegVideoDecoder extends
  
      private native long ffmpegReset(long context);
  
 +    private native void ffmpegSetSkipNonReferenceFrames(long context, boolean skip);
++
++    private native void ffmpegSetSkipPredictedLoopFilter(long context, boolean skip);
 +
 +    private native long ffmpegGetLostFrames(long context);
 +
      private native void ffmpegRelease(long context);
  
      private native void ffmpegReleaseFrame(long frame);
-@@ -275,7 +318,7 @@ final class FfmpegVideoDecoder extends
+@@ -275,7 +351,7 @@ final class FfmpegVideoDecoder extends
       * error occurred.
       */
      private native int ffmpegSendPacket(long context, @Nullable ByteBuffer encodedData, int length,
@@ -1220,18 +1449,19 @@ index e23ccca..c32355d 100644
      /**
       * Gets the decoded frame.
 diff --git a/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegVideoRenderer.java b/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegVideoRenderer.java
-index 6f7a38e..73d5171 100644
+index 6f7a38e..de83157 100644
 --- a/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegVideoRenderer.java
 +++ b/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegVideoRenderer.java
-@@ -3,6 +3,7 @@ package io.github.anilbeesetti.nextlib.media3ext.ffdecoder;
+@@ -3,6 +3,8 @@ package io.github.anilbeesetti.nextlib.media3ext.ffdecoder;
  import static java.lang.Runtime.getRuntime;
  
  import android.os.Handler;
++import android.os.SystemClock;
 +import android.util.Log;
  import android.view.Surface;
  import androidx.annotation.Nullable;
  import androidx.media3.common.C;
-@@ -16,6 +17,7 @@ import androidx.media3.decoder.Decoder;
+@@ -16,6 +18,7 @@ import androidx.media3.decoder.Decoder;
  import androidx.media3.decoder.DecoderException;
  import androidx.media3.decoder.DecoderInputBuffer;
  import androidx.media3.decoder.VideoDecoderOutputBuffer;
@@ -1239,7 +1469,7 @@ index 6f7a38e..73d5171 100644
  import androidx.media3.exoplayer.RendererCapabilities;
  import androidx.media3.exoplayer.video.DecoderVideoRenderer;
  import androidx.media3.exoplayer.video.VideoRendererEventListener;
-@@ -26,8 +28,13 @@ public final class FfmpegVideoRenderer extends DecoderVideoRenderer {
+@@ -26,8 +29,39 @@ public final class FfmpegVideoRenderer extends DecoderVideoRenderer {
  
      private static final String TAG = "FfmpegVideoRenderer";
  
@@ -1247,24 +1477,52 @@ index 6f7a38e..73d5171 100644
 -    private static final int DEFAULT_NUM_OF_OUTPUT_BUFFERS = 4;
 +    /** Start skipping non-reference frames once output arrives this late. */
 +    private static final long SKIP_NON_REF_LATE_US = -20_000;
-+    /** Stop skipping once the decoder is this far ahead of playback again. */
-+    private static final long SKIP_NON_REF_RECOVERED_LEAD_US = 500_000;
++    /**
++     * Stop skipping once the decoder is this far ahead of playback again. Its lead is limited by
++     * the output buffers (40 frames: ~1.6 s at 25 fps); a target close to that kept skipping for
++     * seconds.
++     */
++    private static final long SKIP_NON_REF_RECOVERED_LEAD_US = 300_000;
++    /**
++     * VC-1: below this lead, also skip the loop filter of P frames (a quarter faster; Y-PSNR
++     * ~52 dB, back to exact at the next I frame) until the lead is {@link
++     * #FULL_LOOP_FILTER_LEAD_US} again. Stretches of P frames only (no B frames to skip) were too
++     * slow for real time on a Cortex-A73.
++     */
++    private static final long FAST_LOOP_FILTER_LEAD_US = 800_000;
++    private static final long FULL_LOOP_FILTER_LEAD_US = 1_200_000;
++    /**
++     * After a start or seek, report ready only once the decoder is this far ahead of the start
++     * position: starting with no lead, the first hard frames (while the player also fills its
++     * buffer) made decoding late at once. Playback sometimes starts ~300 ms after the start
++     * position (where the audio starts?), so 400 ms still left frames late now and then.
++     */
++    private static final long START_LEAD_US = 700_000;
++    /** Give up waiting for the start lead after this long (e.g. a decoder that can't get ahead). */
++    private static final long START_LEAD_TIMEOUT_MS = 3_000;
 +
-+    private static final int DEFAULT_NUM_OF_INPUT_BUFFERS = 16;
-+    private static final int DEFAULT_NUM_OF_OUTPUT_BUFFERS = 16;
++    /**
++     * The decoder's lead over playback (and so how long it can fall behind) is limited by the
++     * buffers: 40 frames carry 1080p VC-1 through seconds of P frames only, for ~70 MB more
++     * than 16 (each frame ~3 MB).
++     */
++    private static final int DEFAULT_NUM_OF_INPUT_BUFFERS = 40;
++    private static final int DEFAULT_NUM_OF_OUTPUT_BUFFERS = 40;
      /* Default size based on 720p resolution video compressed by a factor of two. */
      private static final int DEFAULT_INPUT_BUFFER_SIZE =
              Util.ceilDivide(1280, 64) * Util.ceilDivide(720, 64) * (64 * 64 * 3 / 2) / 2;
-@@ -43,6 +50,8 @@ public final class FfmpegVideoRenderer extends DecoderVideoRenderer {
+@@ -43,6 +77,10 @@ public final class FfmpegVideoRenderer extends DecoderVideoRenderer {
      private final int threads;
  
      @Nullable private FfmpegVideoDecoder decoder;
 +    private long reportedLostFrames;
 +    private long positionUs;
++    private boolean awaitingStartLead;
++    private long startLeadSinceMs;
  
      /**
       * Creates a new instance.
-@@ -142,10 +151,69 @@ public final class FfmpegVideoRenderer extends DecoderVideoRenderer {
+@@ -142,10 +180,103 @@ public final class FfmpegVideoRenderer extends DecoderVideoRenderer {
          int initialInputBufferSize = format.maxInputSize != Format.NO_VALUE ? format.maxInputSize : DEFAULT_INPUT_BUFFER_SIZE;
          FfmpegVideoDecoder decoder = new FfmpegVideoDecoder(numInputBuffers, numOutputBuffers, initialInputBufferSize, threads, format);
          this.decoder = decoder;
@@ -1285,17 +1543,47 @@ index 6f7a38e..73d5171 100644
 +    }
 +
 +    @Override
++    public boolean isReady() {
++        boolean ready = super.isReady();
++        if (!ready || !awaitingStartLead) return ready;
++        FfmpegVideoDecoder decoder = this.decoder;
++        long lastOutputTimeUs = decoder == null ? C.TIME_UNSET : decoder.getLastOutputTimeUs();
++        long waitedMs = SystemClock.elapsedRealtime() - startLeadSinceMs;
++        boolean ahead = lastOutputTimeUs != C.TIME_UNSET && lastOutputTimeUs - positionUs >= START_LEAD_US;
++        if (ahead || hasReadStreamToEnd() || waitedMs >= START_LEAD_TIMEOUT_MS) {
++            awaitingStartLead = false;
++            Log.i(TAG, "Start lead: " + (lastOutputTimeUs == C.TIME_UNSET ? "none" : (lastOutputTimeUs - positionUs) / 1000 + " ms")
++                    + " after " + waitedMs + " ms");
++            return true;
++        }
++        return false;
++    }
++
++    @Override
 +    protected boolean shouldDropOutputBuffer(long earlyUs, long elapsedRealtimeUs) {
 +        FfmpegVideoDecoder decoder = this.decoder;
 +        if (decoder != null) {
-+            if (earlyUs < SKIP_NON_REF_LATE_US && !decoder.isSkippingNonReferenceFrames()) {
++            long lastOutputTimeUs = decoder.getLastOutputTimeUs();
++            boolean recovered = lastOutputTimeUs != C.TIME_UNSET
++                    && lastOutputTimeUs - positionUs > SKIP_NON_REF_RECOVERED_LEAD_US;
++            // A late frame from the output queue doesn't mean decoding is late when the decoder's
++            // newest output is well ahead: that started and stopped skipping on every frame.
++            if (earlyUs < SKIP_NON_REF_LATE_US && !recovered && !decoder.isSkippingNonReferenceFrames()) {
 +                Log.w(TAG, "Decoding is " + (-earlyUs / 1000) + " ms late: skipping non-reference frames");
 +                decoder.setSkipNonReferenceFrames(true);
-+            } else if (decoder.isSkippingNonReferenceFrames()
-+                    && decoder.getLastOutputTimeUs() != C.TIME_UNSET
-+                    && decoder.getLastOutputTimeUs() - positionUs > SKIP_NON_REF_RECOVERED_LEAD_US) {
++            } else if (decoder.isSkippingNonReferenceFrames() && recovered) {
 +                Log.i(TAG, "Decoding caught up: decoding all frames again");
 +                decoder.setSkipNonReferenceFrames(false);
++            }
++            if (decoder.isVc1() && lastOutputTimeUs != C.TIME_UNSET) {
++                long leadUs = lastOutputTimeUs - positionUs;
++                if (leadUs < FAST_LOOP_FILTER_LEAD_US && !decoder.isSkippingPredictedLoopFilter()) {
++                    Log.i(TAG, "Decoder lead " + leadUs / 1000 + " ms: skipping the loop filter of P frames");
++                    decoder.setSkipPredictedLoopFilter(true);
++                } else if (leadUs > FULL_LOOP_FILTER_LEAD_US && decoder.isSkippingPredictedLoopFilter()) {
++                    Log.i(TAG, "Decoder lead " + leadUs / 1000 + " ms: filtering all reference frames again");
++                    decoder.setSkipPredictedLoopFilter(false);
++                }
 +            }
 +            reportLostFrames(decoder);
 +        }
@@ -1317,9 +1605,13 @@ index 6f7a38e..73d5171 100644
 +    @Override
 +    protected void onPositionReset(long positionUs, boolean joining, boolean sampleStreamIsResetToKeyFrame)
 +            throws ExoPlaybackException {
++        if (decoder != null) decoder.prepareFlush();
 +        super.onPositionReset(positionUs, joining, sampleStreamIsResetToKeyFrame);
 +        // A seek starts over: decode everything until decoding is late again.
 +        if (decoder != null) decoder.setSkipNonReferenceFrames(false);
++        this.positionUs = positionUs;
++        awaitingStartLead = true;
++        startLeadSinceMs = SystemClock.elapsedRealtime();
 +    }
 +
 +    /** Frames the decoder skipped or could not decode count as dropped, so they get reported. */

@@ -5,12 +5,13 @@ time on the test TV through the FFmpeg software decoder, without dropped
 frames. Every change is measured on the TV; a change without a measured,
 real improvement is reverted and recorded under "Rejected".
 
-**Status (2026-12-14):** real time. In the app, the tested parts of S01E01
-(0:00–2:50, 9:46–11:56, 39:48–42:00, the hardest samples found) play
-without dropped frames; a few frames are still dropped in the first seconds
-after a seek (T10). Decoding runs at ~31 fps on the hardest sample (needs
-25), from 20.7 fps, and a timestamp bug that dropped every reference frame
-is fixed (F1).
+**Status (2026-12-28):** real time, with headroom. In the app (release
+build), S01E01 plays without dropped frames through every part tested,
+including the hardest: 22:13–22:17, where the encoder used no B frames at
+all (T12), and the highest bitrates (9:00, 15:14, 45:56). Starts and seeks
+drop nothing either (T10). Decoding runs at ~31–33 fps on B-frame content
+(needs 25), from 20.7 fps; rendering costs 2.3 ms instead of ~14 ms per
+frame (T4). A timestamp bug that dropped every reference frame is fixed (F1).
 
 ## Facts (measured)
 
@@ -25,6 +26,13 @@ Checked on the TV and against the files, 2026-12-14.
 - Video bitrate ~23 Mbit/s in the first 146 s, ~31 Mbit/s in the benchmark
   sample (40 s from 1:00). DTS-HD HRA 5.1 audio (passthrough).
 - Budget: **40 ms per frame**.
+- **22:13–22:17 of S01E01 has no B frames** (frames per second there:
+  20, 25, 13, 21, 25 I/P instead of the usual 9): the split decoder (T9)
+  can't help, as both instances decode every P frame, and there is nothing
+  for T7 to skip. That stretch decodes at 25.3 fps on an idle TV (1 or 2
+  instances alike), ~19 fps in the app, where it used up 1.47 s of the
+  decoder's lead. Found by its drops (98 frames playing straight through,
+  before T11/T12); from 22:05–22:25: 26 I, 214 P, 258 B.
 
 **Device** (Philips TA5, MediaTek MT9972 "merak"/mt5896):
 
@@ -57,10 +65,11 @@ Thumb) code, armv7-a + NEON):
   frame came out 80 ms "older" than the B frames shown before it
   (B 160, B 200, P 120, …) and Media3 dropped it as late: about a third of
   all frames, however fast the decoder. Fixed (F1).
-- The renderer (`ffmpegRenderFrame` in nextlib's `ffvideo.cpp`) converts
+- The renderer (`ffmpegRenderFrame` in nextlib's `ffvideo.cpp`) converted
   every frame from YUV420P to RGBA with swscale (bilinear, same size) on
-  ExoPlayer's playback thread and posts it to the `SurfaceView`. swscale
-  logs "No accelerated colorspace conversion found from yuv420p to rgba".
+  ExoPlayer's playback thread and posted it to the `SurfaceView`: ~14 ms
+  per frame in the app (swscale logs "No accelerated colorspace conversion
+  found from yuv420p to rgba"). Now a YV12 plane copy (T4).
 
 ## Baseline
 
@@ -102,16 +111,18 @@ and rejected ones keep their measurements.
 
 | # | Theory | Effort | Expected gain |
 |---|--------|--------|---------------|
-| T10 | Drops right after a seek (21–69 frames in the first ~15 s, none after): playback starts with the decoder's lead at zero while the hardest frames can come early. Options: wait for a few decoded frames before starting, or tune T7's thresholds. | Low–medium | removes post-seek drops |
 | T2b | A newer NDK clang (r25c is clang 14). | Low–medium (flake + nextlib NDK pin) | 0–5 % (T2 showed tuning flags don't help) |
-| T4 | Cheaper rendering: write YV12 window buffers (plane copies) instead of the swscale YUV→RGBA conversion. Frees ~8 ms/frame on the playback thread and memory bandwidth. Does not speed up decoding itself. | Medium | app-level |
-| T5 | Parallel decoding of whole GOPs (each instance starts at an I frame; open-GOP leading B frames decoded by the previous instance). Scales further than T9 (~1.9x with 2 cores vs 1.25x), but needs GOP detection, output reordering, more memory and latency. Only needed if T9's margin turns out too small (e.g. other VC-1 content). | High | up to ~2–3x |
+| T5 | Parallel decoding of whole GOPs (each instance starts at an I frame; open-GOP leading B frames decoded by the previous instance). Scales further than T9 (~1.9x with 2 cores vs 1.25x), and also on P-only stretches (22:13), but needs GOP detection, output reordering, more memory (frames of whole GOPs held back: ~3 MB each) and latency. Only needed if T11/T12's margin turns out too small (e.g. other VC-1 content). | High | up to ~2–3x |
 | T6 | Row/slice threading inside FFmpeg's VC-1 decoder. Entropy decoding is sequential within a picture; would need major decoder changes. | Very high | uncertain |
 
 ### Done
 
 | # | Change | Result |
 |---|--------|--------|
+| T12 | When the decoder's lead falls below 0.8 s, VC-1 also skips the loop filter of P frames (FFmpeg `skip_loop_filter=nokey`, per frame) until the lead is back above 1.2 s; the setting travels with each packet to every `SplitDecoder` instance, so their reference frames stay identical. The error accumulates in reference frames until the next I frame (every ~0.8 s here), and only while short of time; skipping B frames (T7) stays the last resort. | P-only stretch (`vc1bench`, 2 instances): **25.5 → 32.5 fps**. Quality on that stretch vs. full filtering: Y-PSNR 51.7 dB on average, 49.5 dB worst (178 frames). In the app through 22:14: the lead dips to 789 ms (87–102 ms without), fast mode on for 3.3 s; also after every start / seek, which builds the lead faster. |
+| T11 | 40 input / 40 output buffers (was 16/16, T8): the decoder's lead over playback was capped at ~610 ms (16 frames), now ~1.56 s. | Through 22:14 in the app: 0 dropped (98 before), but the lead dipped to ~0.1 s, so T12 too. Native heap while playing 133 → 202 MB, app PSS 329 → 413 MB, MemAvailable ~695 MB. |
+| T10 | After a start or seek, the FFmpeg video renderer reports ready only once the decoder is 700 ms ahead (or after 3 s, or at the end of the stream); the decoder forgets the old position's output time on a flush. T7 no longer starts skipping while the decoder's newest frame is > 300 ms ahead (a late frame from the output queue started and stopped it on every frame), and stops at a 300 ms lead (was 500). | Start + 10 seeks: **0 dropped** (before: 38 at the start, 17–33 after 4 of 22 seeks). Seeks resume after 0.9–1.4 s (0.5–0.7 s before). With a 400 ms lead, 1 in ~5 seeks still dropped ~11 frames: playback sometimes starts ~280 ms past the position the renderer was reset to (where the audio starts?). |
+| T4 | Render 8-bit 4:2:0 SDR frames as YV12 window buffers (plane copies, `av_image_copy_plane`) with the window's dataspace set (BT.709 / BT.601, limited range); rotated, HDR, full-range or other frames, and windows that don't take YV12, keep swscale → RGBA. | Rendering on the playback thread **~14 → 2.3 ms per frame** (average over 250 frames; max ~6 ms). Colors match FFmpeg's decode of the same frame (mean RGB 0.415/0.374/0.314 vs 0.410/0.378/0.315). 5 min from 10:45 (incl. 15:14): 0 dropped, ~1.5 of 4 cores idle. |
 | T9 | Split the work over two decoder instances (`SplitDecoder`, nextlib `split_decoder.h`): both decode every reference frame (I/P), each non-reference (B) frame is decoded by one of them (`skip_frame=noref` on the other; packets not flagged as keyframes are dealt out alternately, which only affects the balance, not correctness), and their frames are merged per packet in display order. The helper runs on its own thread at most 4 packets behind. Anchors take 47 % of the decode time on the 2:00 sample (`skip_frame=noref` alone: 14.2 s of 30.3 s), so 2 instances can give at most ~1.36x. | Bit-exact (same `hash=1` for 1, 2 and 3 instances, 0 lost). 2:00 sample: **24.7 → 31.0 fps** (2 runs each); 3 instances 29.6 fps (the third copy of the anchor work costs more than it saves), so 2. Helper lag 8: 31.1, 4: 31.0, 2: 30.3 fps. **In the app: 0 dropped frames** in 0:00–2:50 (incl. the 2:00 part that dropped before), 9:46–11:56 and 39:48–42:00 (both hard parts); drops only in the first ~15 s after a seek (T10). Threads while playing: decoder 76 %, helper 73 %, playback 39 % (debug build) of one core each. |
 | F1 | Pass VC-1 block timestamps to FFmpeg as dts and use `best_effort_timestamp` for the frame time (nextlib `ffvideo.cpp`, VC-1 only). Not a speed-up but the main cause of the drops. | `vc1bench ts=app` reproduces the bug (P frames 80 ms behind); `ts=dts` gives 40 ms steps. In the app, first 60 s: **0 dropped** (was 1 in 3), 25 fps shown. |
 | T8 | 16 input / 16 output buffers for the FFmpeg video renderer (was 4/4): the decoder can work up to ~15 frames ahead and absorb runs of slow I/P frames (p95 ~53 ms vs 35 ms average). Costs up to ~12 more decoded frames (~37 MB, estimated; native heap while playing with T8 + T9: 107 MB, app PSS 357 MB). (An earlier try was masked by the F1 bug.) | In the app, first drop at ~120 s instead of ~78 s (0 dropped in 0–119 s). |
@@ -129,6 +140,15 @@ Progress in the app (debug build, S01E01 from the start):
 | + T8 | 0 dropped until ~120 s: 3154 / 324 in 139 s (snowballing after) |
 | + T7 | 4132 / 105 in 170 s; drops only in 120–160 s, recovers |
 | + T9 | 4231 / **0** in 170 s; also 0 at 9:46–11:56 and 39:48–42:00 (after seeking there; 21–69 dropped in the first seconds after the seek) |
+
+Release build, 2026-12-28 (TV on WiFi, AC-3 re-encoding of the DTS track):
+
+| Changes | Result |
+|---------|--------|
+| T1–T9 | Straight through 21:04–23:40: 98 dropped at 22:14–22:19; 38 dropped at the start, 17–33 after 4 of 22 seeks |
+| + T4 | 0 dropped from 10:45 to 15:45 (incl. 15:14) and 45:15–46:55; still 98 at 22:14 |
+| + T11 | 0 at 22:14 (lead down to ~0.1 s) |
+| + T12, T10 | 0 at 22:14 (lead down to 0.79 s); start + 10 seeks: 0 |
 
 Decode speed with F1 + T1 + T3 (single instance, `vc1bench` on 30 s
 samples of S01E01):
@@ -149,9 +169,11 @@ leading B frames of a GOP need the previous GOP's last reference frame.
 | Use the TV's hardware VC-1 decoder | Not registered by the Codec2 HAL (see Facts). |
 | arm64 FFmpeg build | 32-bit userspace only. |
 | More FFmpeg threads | The VC-1 decoder is single threaded. |
-| Skip the loop filter on all frames (`skip_loop_filter=all`, 28.2 fps) or on P frames | Reference frames would no longer match the encoder: blocking accumulates until the next I frame. |
+| Skip the loop filter on all frames (`skip_loop_filter=all`, 28.2 fps) or on P frames, always | Reference frames would no longer match the encoder: blocking accumulates until the next I frame. (Used only while short of time: T12.) |
 | T2: `--cpu=cortex-a73` (`-mcpu=cortex-a73`) | 24.7 vs 25.0 fps with T1 (three alternating runs each): no gain. Not applied. (ARM vs Thumb: FFmpeg already builds ARM code.) |
-| More input/output buffers for the FFmpeg video renderer (4/4 → 16/16) | Same drops in the app (the drops then were F1); decoder utilization unchanged. Reverted. |
+| More input/output buffers for the FFmpeg video renderer (4/4 → 16/16) | Same drops in the app (the drops then were F1); decoder utilization unchanged. Reverted. (Later done as T8, then T11.) |
+| FFmpeg's unchecked bitstream reader in `vc1_block.c` (`UNCHECKED_BITSTREAM_READER`) | P-only stretch: 40.0–40.9 → 39.2–39.9 ms/frame (~2.5 %, bit-exact): not worth giving up the bounds checks. |
+| Higher priority for the decoder threads (`THREAD_PRIORITY_URGENT_DISPLAY`, helper `setpriority(-8)`) | Through 22:14 the lead dipped to 87 ms vs 102 ms: no gain. |
 
 ## Other VC-1 content
 
