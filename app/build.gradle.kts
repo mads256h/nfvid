@@ -42,6 +42,11 @@ android {
     buildFeatures {
         compose = true
     }
+
+    // Media3's ParsableByteArray touches Android APIs (stubs in unit tests) when loaded.
+    testOptions {
+        unitTests.isReturnDefaultValues = true
+    }
 }
 
 dependencies {
