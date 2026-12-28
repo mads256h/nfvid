@@ -1,5 +1,5 @@
 diff --git a/build.gradle.kts b/build.gradle.kts
-index ed5ab9c..92a8c69 100644
+index a02ec9a..0c16bfb 100644
 --- a/build.gradle.kts
 +++ b/build.gradle.kts
 @@ -19,6 +19,8 @@ val ffmpegSetup = tasks.register<Exec>("ffmpegSetup") {
@@ -12,7 +12,7 @@ index ed5ab9c..92a8c69 100644
      inputs.property("cmakeVersion", libs.versions.cmake.get())
      outputs.dir(file("ffmpeg/output"))
 diff --git a/ffmpeg/setup.sh b/ffmpeg/setup.sh
-index ca8c05a..f5de2da 100755
+index 87e58f3..ec960a5 100755
 --- a/ffmpeg/setup.sh
 +++ b/ffmpeg/setup.sh
 @@ -18,14 +18,27 @@ BASE_DIR=$(cd "$(dirname "$0")" && pwd)
@@ -38,14 +38,14 @@ index ca8c05a..f5de2da 100755
 -ANDROID_ABIS="x86 x86_64 armeabi-v7a arm64-v8a"
 +ANDROID_ABIS="armeabi-v7a arm64-v8a"
  ANDROID_PLATFORM=21
--ENABLED_DECODERS="vorbis opus flac alac pcm_mulaw pcm_alaw mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd h264 hevc mpeg2video mpegvideo vp8 vp9 libdav1d pgssub dvdsub dvbsub"
-+ENABLED_DECODERS="vorbis opus flac alac pcm_mulaw pcm_alaw mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd h264 hevc mpeg2video mpegvideo vp8 vp9 libdav1d pgssub dvdsub dvbsub vc1"
+-ENABLED_DECODERS="vorbis opus flac alac pcm_mulaw pcm_alaw pcm_dvd wmav2 mp2 mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd h264 hevc mpeg1video mpeg2video mpeg4 wmv2 vp8 vp9 libdav1d pgssub dvdsub dvbsub"
++ENABLED_DECODERS="vorbis opus flac alac pcm_mulaw pcm_alaw pcm_dvd wmav2 mp2 mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd h264 hevc mpeg1video mpeg2video mpeg4 wmv2 vp8 vp9 libdav1d pgssub dvdsub dvbsub vc1"
 +# nfvid: re-encodes surround audio to Dolby Digital for sound bars without DTS.
 +ENABLED_ENCODERS="ac3"
  JOBS=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || sysctl -n hw.physicalcpu 2>/dev/null || echo 4)
  
  # Gradle supplies these; standalone callers use the same pinned versions.
-@@ -172,6 +185,9 @@ function buildFfmpeg() {
+@@ -177,6 +190,9 @@ function buildFfmpeg() {
    for decoder in $ENABLED_DECODERS; do
      COMMON_OPTIONS="${COMMON_OPTIONS} --enable-decoder=${decoder}"
    done
@@ -55,7 +55,7 @@ index ca8c05a..f5de2da 100755
  
    # Build FFmpeg for each architecture and platform
    for ABI in $ANDROID_ABIS; do
-@@ -276,6 +292,11 @@ fi
+@@ -281,6 +297,11 @@ fi
  if [[ ! -d "$FFMPEG_DIR" ]]; then
    downloadSource "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.gz" "$FFMPEG_DIR"
  fi
@@ -67,7 +67,7 @@ index ca8c05a..f5de2da 100755
  if [[ ! -d "$DAV1D_DIR" ]]; then
    downloadSource "https://github.com/videolan/dav1d/archive/refs/tags/${DAV1D_VERSION}.tar.gz" "$DAV1D_DIR"
  fi
-@@ -309,3 +330,4 @@ for entry in "libass-$LIBASS_VERSION/COPYING" "freetype-$FREETYPE_VERSION/docs/F
+@@ -317,3 +338,4 @@ for entry in "libass-$LIBASS_VERSION/COPYING" "freetype-$FREETYPE_VERSION/docs/F
    cp "$SOURCES_DIR/$entry" "$OUTPUT_DIR/licenses/native-dependencies/$entry"
  done
  buildFfmpeg
@@ -389,7 +389,7 @@ index 0000000..23163cf
 +
 +}
 diff --git a/media3ext/src/main/cpp/ffvideo.cpp b/media3ext/src/main/cpp/ffvideo.cpp
-index 70f0962..1ba7ca7 100644
+index 680829a..9c37edc 100644
 --- a/media3ext/src/main/cpp/ffvideo.cpp
 +++ b/media3ext/src/main/cpp/ffvideo.cpp
 @@ -10,6 +10,7 @@
@@ -400,8 +400,8 @@ index 70f0962..1ba7ca7 100644
  
  extern "C" {
  #ifdef __cplusplus
-@@ -190,6 +191,10 @@ static int DiscardLockedBuffer(ANativeWindow *window) {
- struct JniContext {
+@@ -261,6 +262,10 @@ struct JniContext {
+     bool hdr10{};
      ~JniContext() {
          ClearPendingFrames();
 +        if (split) {
@@ -411,7 +411,7 @@ index 70f0962..1ba7ca7 100644
          releaseContext(codecContext);
      }
  
-@@ -198,8 +203,45 @@ struct JniContext {
+@@ -269,8 +274,45 @@ struct JniContext {
          pendingFrames.clear();
      }
  
@@ -457,7 +457,7 @@ index 70f0962..1ba7ca7 100644
          int result;
          while ((result = avcodec_send_packet(codecContext, packet)) == AVERROR(EAGAIN)) {
              // FFmpeg has not accepted this packet. Preserve queued output and retry
-@@ -227,17 +269,31 @@ struct JniContext {
+@@ -298,17 +340,31 @@ struct JniContext {
              return result == AVERROR_INVALIDDATA ? VIDEO_DECODER_ERROR_INVALID_DATA
                                                   : VIDEO_DECODER_ERROR_OTHER;
          }
@@ -492,7 +492,7 @@ index 70f0962..1ba7ca7 100644
      }
  
      void ReleaseSurface(JNIEnv *env) {
-@@ -275,7 +331,13 @@ struct JniContext {
+@@ -346,7 +402,13 @@ struct JniContext {
      jmethodID init_method{};
  
      AVCodecContext *codecContext{};
@@ -506,19 +506,19 @@ index 70f0962..1ba7ca7 100644
      // Decoding and rendering run on different threads.
      ScaleContext renderContext;
      ScaleContext yuvContext;
-@@ -287,40 +349,70 @@ struct JniContext {
+@@ -358,29 +420,23 @@ struct JniContext {
      bool connected_as_cpu = false;
  };
  
 -JniContext *createVideoContext(JNIEnv *env,
 -                               AVCodec *codec,
 -                               jbyteArray extraData,
--                               jint threads) {
+-                               jint threads, jint width = 0, jint height = 0) {
 -    auto jniContext = std::make_unique<JniContext>();
 -
 +// Allocates and opens a decoder context; returns nullptr on failure.
 +static AVCodecContext *openVideoContext(const AVCodec *codec, const uint8_t *extraData,
-+                                        int extraDataSize, int threads) {
++                                        int extraDataSize, int threads, int width, int height) {
      AVCodecContext *codecContext = avcodec_alloc_context3(codec);
      if (!codecContext) {
          LOGE("Failed to allocate context.");
@@ -542,7 +542,8 @@ index 70f0962..1ba7ca7 100644
 +        memcpy(codecContext->extradata, extraData, extraDataSize);
      }
  
-     codecContext->thread_count = threads;
+     if (width > 0 && height > 0) {
+@@ -391,11 +447,47 @@ JniContext *createVideoContext(JNIEnv *env,
      // Keep dav1d's frame threading enabled. DrainingDecoder handles delayed output
      // and drains every frame at EOS instead of forcing one frame per input.
      codecContext->err_recognition = AV_EF_IGNORE_ERR;
@@ -561,7 +562,7 @@ index 70f0962..1ba7ca7 100644
 +JniContext *createVideoContext(JNIEnv *env,
 +                               AVCodec *codec,
 +                               jbyteArray extraData,
-+                               jint threads) {
++                               jint threads, jint width = 0, jint height = 0) {
 +    auto jniContext = std::make_unique<JniContext>();
 +
 +    std::vector<uint8_t> extraDataBytes;
@@ -576,12 +577,12 @@ index 70f0962..1ba7ca7 100644
 +    // FFmpeg's VC-1 decoder is single threaded: two instances share the B frames
 +    // (SplitDecoder; three were slower on a 4-core Cortex-A73).
 +    const int instances = codec->id == AV_CODEC_ID_VC1 && threads >= 2 ? 2 : 1;
-+    jniContext->codecContext = openVideoContext(codec, extraDataPointer, extraDataSize, threads);
++    jniContext->codecContext = openVideoContext(codec, extraDataPointer, extraDataSize, threads, width, height);
 +    if (!jniContext->codecContext) return nullptr;
 +    if (instances > 1) {
 +        std::vector<AVCodecContext *> contexts{jniContext->codecContext};
 +        for (int i = 1; i < instances; i++) {
-+            AVCodecContext *helper = openVideoContext(codec, extraDataPointer, extraDataSize, threads);
++            AVCodecContext *helper = openVideoContext(codec, extraDataPointer, extraDataSize, threads, width, height);
 +            if (!helper) break;
 +            contexts.push_back(helper);
 +        }
@@ -589,8 +590,8 @@ index 70f0962..1ba7ca7 100644
 +    }
  
      // Populate JNI References.
-     jclass outputBufferClass = env->FindClass("androidx/media3/decoder/VideoDecoderOutputBuffer");
-@@ -362,11 +454,24 @@ Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpe
+     jclass outputBufferClass = env->FindClass(
+@@ -442,11 +534,24 @@ Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpe
          return 0L;
      }
  
@@ -617,7 +618,7 @@ index 70f0962..1ba7ca7 100644
  extern "C"
  JNIEXPORT void JNICALL
  Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpegRelease(JNIEnv *env, jobject thiz,
-@@ -449,7 +554,8 @@ Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpe
+@@ -537,7 +642,8 @@ Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpe
                                                                                   jlong jContext,
                                                                                   jobject encoded_data,
                                                                                   jint length,
@@ -627,7 +628,7 @@ index 70f0962..1ba7ca7 100644
      auto *const jniContext = reinterpret_cast<JniContext *>(jContext);
  
      if (!encoded_data) return jniContext->SendPacket(nullptr);
-@@ -460,11 +566,21 @@ Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpe
+@@ -548,11 +654,21 @@ Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpe
      }
      memset(inputBuffer + length, 0, AV_INPUT_BUFFER_PADDING_SIZE);
      AVPacket packet{};
@@ -651,16 +652,16 @@ index 70f0962..1ba7ca7 100644
  
      // Queue input data.
      int result = jniContext->SendPacket(&packet);
-@@ -495,7 +611,8 @@ Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpe
-         return VIDEO_DECODER_ERROR_OTHER;
+@@ -590,7 +706,8 @@ Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegVideoDecoder_ffmpe
+         if (frame->color_trc == AVCOL_TRC_UNSPECIFIED) frame->color_trc = AVCOL_TRC_SMPTE2084;
      }
  
--    env->CallVoidMethod(output_buffer, jniContext->init_method, frame->pts, output_mode, nullptr);
+-    env->CallVoidMethod(output_buffer, jniContext->init_method, frame->pts, output_mode,
 +    const int64_t time = frame->pts != AV_NOPTS_VALUE ? frame->pts : frame->best_effort_timestamp;
-+    env->CallVoidMethod(output_buffer, jniContext->init_method, time, output_mode, nullptr);
++    env->CallVoidMethod(output_buffer, jniContext->init_method, time, output_mode,
+                         (frame->flags & AV_FRAME_FLAG_INTERLACED) != 0,
+                         (frame->flags & AV_FRAME_FLAG_TOP_FIELD_FIRST) != 0);
      if (env->ExceptionCheck()) {
-         av_frame_free(&frame);
-         return VIDEO_DECODER_ERROR_OTHER;
 diff --git a/media3ext/src/main/cpp/split_decoder.h b/media3ext/src/main/cpp/split_decoder.h
 new file mode 100644
 index 0000000..6932aaf
@@ -1079,10 +1080,10 @@ index 0000000..74a1f63
 +  private static native void ffmpegAc3Release(long handle);
 +}
 diff --git a/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegLibrary.java b/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegLibrary.java
-index 24e4efe..a902e5e 100644
+index f6d2ee4..140c32c 100644
 --- a/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegLibrary.java
 +++ b/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegLibrary.java
-@@ -107,7 +107,7 @@ public final class FfmpegLibrary {
+@@ -109,7 +109,7 @@ public final class FfmpegLibrary {
        case MimeTypes.AUDIO_AC3 -> "ac3";
        case MimeTypes.AUDIO_E_AC3, MimeTypes.AUDIO_E_AC3_JOC -> "eac3";
        case MimeTypes.AUDIO_TRUEHD -> "truehd";
@@ -1091,7 +1092,7 @@ index 24e4efe..a902e5e 100644
        case MimeTypes.AUDIO_VORBIS -> "vorbis";
        case MimeTypes.AUDIO_OPUS -> "opus";
        case MimeTypes.AUDIO_AMR_NB -> "amrnb";
-@@ -125,6 +125,7 @@ public final class FfmpegLibrary {
+@@ -129,6 +129,7 @@ public final class FfmpegLibrary {
        case MimeTypes.VIDEO_MPEG2 -> "mpeg2video";
        case MimeTypes.VIDEO_VP8 -> "vp8";
        case MimeTypes.VIDEO_VP9 -> "vp9";
@@ -1100,10 +1101,10 @@ index 24e4efe..a902e5e 100644
        case MimeTypes.APPLICATION_VOBSUB -> "dvdsub";
        case MimeTypes.APPLICATION_DVBSUBS -> "dvbsub";
 diff --git a/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegVideoDecoder.java b/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegVideoDecoder.java
-index e8c4ba5..ae4ed91 100644
+index e23ccca..c32355d 100644
 --- a/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegVideoDecoder.java
 +++ b/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegVideoDecoder.java
-@@ -46,6 +46,13 @@ final class FfmpegVideoDecoder extends
+@@ -48,6 +48,13 @@ final class FfmpegVideoDecoder extends
      @C.VideoOutputMode
      private volatile int outputMode;
  
@@ -1117,18 +1118,18 @@ index e8c4ba5..ae4ed91 100644
      /**
       * Creates a Ffmpeg video Decoder.
       *
-@@ -92,7 +99,9 @@ final class FfmpegVideoDecoder extends
+@@ -112,7 +119,9 @@ final class FfmpegVideoDecoder extends
                  System.arraycopy(pps, 0, extraData, sps.length, pps.length);
                  return extraData;
              }
--            case MimeTypes.VIDEO_H265 -> {
-+            case MimeTypes.VIDEO_H265, MimeTypes.VIDEO_VC1 -> {
+-            case MimeTypes.VIDEO_H265, MimeTypes.VIDEO_MP4V, "video/x-ms-wmv2" -> {
++            case MimeTypes.VIDEO_H265, MimeTypes.VIDEO_MP4V, "video/x-ms-wmv2", MimeTypes.VIDEO_VC1 -> {
 +                // VC-1: the sequence header (with start code) from the container.
 +                // HEVC: the hvcC configuration record.
                  return initializationData.get(0);
              }
              default -> {
-@@ -116,6 +125,28 @@ final class FfmpegVideoDecoder extends
+@@ -136,6 +145,28 @@ final class FfmpegVideoDecoder extends
          this.outputMode = outputMode;
      }
  
@@ -1157,7 +1158,7 @@ index e8c4ba5..ae4ed91 100644
      @Override
      protected DecoderInputBuffer createInputBuffer() {
          return new DecoderInputBuffer(DecoderInputBuffer.BUFFER_REPLACEMENT_MODE_DIRECT, FfmpegLibrary.getInputBufferPaddingSize());
-@@ -154,17 +185,23 @@ final class FfmpegVideoDecoder extends
+@@ -174,17 +205,23 @@ final class FfmpegVideoDecoder extends
              throws FfmpegDecoderException {
          if (reset) {
              nativeContext = ffmpegReset(nativeContext);
@@ -1182,7 +1183,7 @@ index e8c4ba5..ae4ed91 100644
              if (result == VIDEO_DECODER_ERROR_INVALID_DATA) return false;
              if (result != VIDEO_DECODER_SUCCESS) {
                  throw new FfmpegDecoderException("ffmpegSendPacket error (see logcat).");
-@@ -173,6 +210,7 @@ final class FfmpegVideoDecoder extends
+@@ -193,6 +230,7 @@ final class FfmpegVideoDecoder extends
          }
  
          int result = ffmpegReceiveFrame(nativeContext, outputMode, outputBuffer, rotationDegrees);
@@ -1190,7 +1191,7 @@ index e8c4ba5..ae4ed91 100644
          if (result == VIDEO_DECODER_TRY_AGAIN) {
              if (draining) throw new FfmpegDecoderException("Decoder requested input after EOS.");
              return false;
-@@ -187,6 +225,7 @@ final class FfmpegVideoDecoder extends
+@@ -207,6 +245,7 @@ final class FfmpegVideoDecoder extends
          }
          // A delayed frame belongs to an earlier sample. Filter using its decoded PTS,
          // not the timestamp (or EOS marker) of the input which made it available.
@@ -1198,7 +1199,7 @@ index e8c4ba5..ae4ed91 100644
          outputBuffer.format = format;
          if (firstSamplePending) {
              outputBuffer.addFlag(C.BUFFER_FLAG_FIRST_SAMPLE);
-@@ -235,6 +274,10 @@ final class FfmpegVideoDecoder extends
+@@ -256,6 +295,10 @@ final class FfmpegVideoDecoder extends
  
      private native long ffmpegReset(long context);
  
@@ -1209,7 +1210,7 @@ index e8c4ba5..ae4ed91 100644
      private native void ffmpegRelease(long context);
  
      private native void ffmpegReleaseFrame(long frame);
-@@ -254,7 +297,7 @@ final class FfmpegVideoDecoder extends
+@@ -275,7 +318,7 @@ final class FfmpegVideoDecoder extends
       * error occurred.
       */
      private native int ffmpegSendPacket(long context, @Nullable ByteBuffer encodedData, int length,
@@ -1219,7 +1220,7 @@ index e8c4ba5..ae4ed91 100644
      /**
       * Gets the decoded frame.
 diff --git a/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegVideoRenderer.java b/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegVideoRenderer.java
-index 6aa18bf..2d75289 100644
+index 6f7a38e..73d5171 100644
 --- a/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegVideoRenderer.java
 +++ b/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegVideoRenderer.java
 @@ -3,6 +3,7 @@ package io.github.anilbeesetti.nextlib.media3ext.ffdecoder;
