@@ -5,6 +5,7 @@ import android.util.Log
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
+import androidx.media3.common.Flags
 import androidx.media3.common.MimeTypes
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.okhttp.OkHttpDataSource
@@ -40,6 +41,11 @@ fun createPlayer(
     surround: SurroundEncoding,
     profile7: DolbyVisionProfile7,
 ): ExoPlayer {
+    // Media3 1.12 releases AudioTracks without flushing them, relying on the
+    // platform to flush the HAL stream. The TV's audio HAL doesn't: after a
+    // seek, passthrough output (re-encoded AC-3) stalled, writes timed out
+    // and the picture froze, until the TV was restarted.
+    Flags.disableFlag(Flags.FLAG_SKIP_AUDIO_TRACK_FLUSH_BEFORE_RELEASE)
     val renderers = object : NextRenderersFactory(context) {
         override fun getCodecAdapterFactory() = brightness.wrap(super.getCodecAdapterFactory())
 

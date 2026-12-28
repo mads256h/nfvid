@@ -257,6 +257,15 @@ underran for 3-4 s after each tunneled start and seek, long enough for that
 detector to turn tunneling off; `createPlayer` uses 250 ms (no underruns,
 tunneled or not).
 
+The TV's audio HAL needs each AudioTrack flushed before it is released.
+Media3 1.12 skips that (`Flags.FLAG_SKIP_AUDIO_TRACK_FLUSH_BEFORE_RELEASE`,
+on by default because 1.12 turns on all flags it doesn't list), so
+`createPlayer` turns the flag off. Without it, seeking in Planet Earth
+(FFmpeg VC-1 with DTS re-encoded to AC-3) froze playback within a few
+seeks: HAL writes time out ("utils_out_write_data: ... timeout"), Media3
+logs "Spurious audio timestamp", and the HAL stayed broken for every
+video until the TV restarted. Inception (hardware video) didn't trigger it.
+
 Brightness of HDR video can only be changed through Dolby Vision metadata:
 what the GPU draws is limited to 1080p (`ro.surface_flinger.max_graphics_width`).
 Scaling the RPU's color matrix visibly worked on the TV; the app changes the
