@@ -65,10 +65,6 @@ class DolbyVisionProfile7 {
             factory.setSubtitleParserFactory(subtitleParserFactory)
         }
 
-        override fun experimentalSetCodecsToParseWithinGopSampleDependencies(codecsToParse: Int) = apply {
-            factory.experimentalSetCodecsToParseWithinGopSampleDependencies(codecsToParse)
-        }
-
         override fun setParseHagcMetadata(parseHagcMetadata: Boolean) = apply {
             factory.setParseHagcMetadata(parseHagcMetadata)
         }

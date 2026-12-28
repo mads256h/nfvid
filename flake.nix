@@ -22,7 +22,7 @@
       # gradle/libs.versions.toml (ndk, cmake, androidCompileSdk) and the
       # build-tools its Android Gradle plugin defaults to.
       nextlib = {
-        platformVersion = "36";
+        platformVersion = "37";
         buildToolsVersion = "36.0.0";
         ndkVersion = "25.2.9519653";
         cmakeVersion = "3.22.1";
