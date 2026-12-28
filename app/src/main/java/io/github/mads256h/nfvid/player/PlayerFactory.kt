@@ -17,6 +17,7 @@ import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.mediacodec.MediaCodecUtil
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.extractor.DefaultExtractorsFactory
 import io.github.anilbeesetti.nextlib.media3ext.ffdecoder.NextRenderersFactory
 import okhttp3.OkHttpClient
 
@@ -26,7 +27,9 @@ private const val TAG = "nfvid.Player"
  * Creates the ExoPlayer used for all playback: hardware (MediaCodec) video
  * decoders first, FFmpeg software decoders (nextlib) only for formats no
  * MediaCodec decoder supports, media loaded through the app's shared
- * [httpClient]. [brightness] brightens Dolby Vision video.
+ * [httpClient]. [brightness] brightens Dolby Vision video; [surround] decides
+ * whether DTS is passed through, decoded or converted to Dolby Digital;
+ * [profile7] plays Dolby Vision profile 7 as 8.1.
  */
 @OptIn(UnstableApi::class)
 fun createPlayer(
@@ -34,31 +37,37 @@ fun createPlayer(
     httpClient: OkHttpClient,
     brightness: DolbyVisionBrightness,
     transfers: TransferMonitor,
+    surround: SurroundEncoding,
+    profile7: DolbyVisionProfile7,
 ): ExoPlayer {
     val renderers = object : NextRenderersFactory(context) {
         override fun getCodecAdapterFactory() = brightness.wrap(super.getCodecAdapterFactory())
 
         override fun buildAudioSink(context: Context, enableFloatOutput: Boolean, enableAudioOutputPlaybackParams: Boolean) =
-            DefaultAudioSink.Builder(context)
-                .setEnableFloatOutput(enableFloatOutput)
-                .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
-                .setAudioTrackBufferSizeProvider(
-                    // Media3 makes the DTS-HD passthrough buffer 4x as long (1 s at
-                    // the format's maximum rate) for DTS Express streams. With
-                    // tunneled playback on the test TV that buffer underran for
-                    // 3-4 s after every start and seek (picture still, no sound);
-                    // the normal 250 ms starts at once.
-                    DefaultAudioTrackBufferSizeProvider.Builder()
-                        .setDtshdBufferMultiplicationFactor(1)
-                        .build(),
-                )
-                .build()
+            SurroundEncodingAudioSink(
+                DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioOutputPlaybackParameters(enableAudioOutputPlaybackParams)
+                    .setAudioTrackBufferSizeProvider(
+                        // Media3 makes the DTS-HD passthrough buffer 4x as long (1 s at
+                        // the format's maximum rate) for DTS Express streams. With
+                        // tunneled playback on the test TV that buffer underran for
+                        // 3-4 s after every start and seek (picture still, no sound);
+                        // the normal 250 ms starts at once.
+                        DefaultAudioTrackBufferSizeProvider.Builder()
+                            .setDtshdBufferMultiplicationFactor(1)
+                            .build(),
+                    )
+                    .build(),
+                surround,
+            )
     }
         .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         .setEnableDecoderFallback(false)
         .setMediaCodecSelector(HardwareVideoCodecSelector)
     val mediaSources = DefaultMediaSourceFactory(
         BufferedDataSource.Factory(OkHttpDataSource.Factory(httpClient).setTransferListener(transfers), transfers),
+        profile7.wrap(DefaultExtractorsFactory()),
     )
     val audioAttributes = AudioAttributes.Builder()
         .setUsage(C.USAGE_MEDIA)

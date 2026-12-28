@@ -91,7 +91,8 @@ Package `io.github.mads256h.nfvid`:
   reused).
 - `data/` — media sources (`MediaSource`, `parseSourceUrl`), persisted with
   DataStore by `SourceRepository`; player options (tunneled playback, prioritized
-  audio / subtitle languages) in `PlayerSettings`, in the same DataStore;
+  audio / subtitle languages, what to do with DTS: `DtsOutput`) in
+  `PlayerSettings`, in the same DataStore;
   language names come from `Languages` (ISO 639-1, device locale).
   `WatchHistory` (own DataStore file `watch_history`) keeps each video's
   resume position and watched mark by URL: watched from 90 % played, no
@@ -143,13 +144,24 @@ Package `io.github.mads256h.nfvid`:
   `DolbyVisionBrightness` (the brightness slider for HDR video: changes the
   Dolby Vision metadata of each frame on its way into the decoder, with
   `DolbyVisionRpu` and the clip-proof `BrightnessCurve`; HDR10 / HDR10+ HEVC
-  is played as Dolby Vision 8.1 with made metadata while brightened) and
+  is played as Dolby Vision 8.1 with made metadata while brightened),
+  `DolbyVisionProfile7` (a setting, on by default: where no decoder lists
+  profile 7, the extractors report profile 7 as `dvhe.08.LL` so Media3 picks
+  the profile 8 decoder and can tunnel; `DolbyVisionBrightness` then drops
+  the enhancement layer, NAL type 63, and `DolbyVisionRpu.toProfile81`
+  converts the RPU like `dovi_tool -m 2`, byte for byte) and
   `PlaybackDiagnostics` (AnalyticsListener: logs under tag `nfvid.Player`,
   holds the state for the stats panel and records `PlaybackIssue`s).
   `TransferMonitor` measures download speed and file size from the HTTP
   transfers and logs each request (`SpeedMeter`: leaves out the bursts read
   from memory while the buffer is full); `FrameRateMonitor` measures the frame rate from frame
   timestamps (Matroska files usually don't declare one).
+  `SurroundEncoding` (the DTS setting): wraps the audio sink
+  (`SurroundEncodingAudioSink`); unless DTS is passed through it tells the
+  player DTS is unsupported, so it is decoded, and in Dolby Digital mode
+  every decoded surround stream (> 2 channels) is encoded to AC-3 5.1
+  640 kbit/s with FFmpeg (`FfmpegAc3Encoder`, added by our nextlib patch)
+  and passed through.
 - `arr/` — Sonarr / Radarr (API v3): `ArrClient` (one server; the API key
   comes from the server's `initialize.json`, so only the URL is set up, in
   Settings), `ArrRepository` (the addresses in the settings DataStore,
@@ -212,6 +224,14 @@ real time: FFmpeg's VC-1 decoder is single threaded and the CPU is a
 with measurements and tools, is tracked in [PERFORMANCE.md](PERFORMANCE.md).
 Passthrough of AC-3, E-AC-3, DTS-HD and TrueHD works.
 
+Audio goes to a JBL Bar 500 on HDMI eARC, which can't play DTS, although
+the TV's audio HAL lists DTS / DTS-HD for eARC (so Media3 passes it
+through): hence the DTS setting. Measured with DTS-HD MA 5.1: decoding
+(~6 % of a core) plus AC-3 encoding (~20-25 %) keeps tunneled playback.
+Decoded multichannel PCM stays 5.1 only when tunneled (a direct output);
+otherwise Android's mixer makes it 16-bit stereo. Float PCM output froze
+tunneled video (the audio clock stalls), so the app outputs 16-bit.
+
 Startup: a Matroska file's Cues (at the end of the file) are read before
 playback starts; a remux with many tracks has megabytes of them (Fight
 Club: 9.8 MB). Read in the extractor's small reads straight from OkHttp
@@ -241,6 +261,13 @@ luma curve instead, as that cannot clip. Screenshots do not show the effect.
 Don't rely on the peaks films state (level 1, MaxCLL): some are far too high
 or too low, and many are missing. Check RPU changes with `dovi_tool info`.
 Not covered: HLG, and HDR10 in AV1 / VP9.
+
+The Dolby Vision decoders list profiles 4, 5, 8, 9 and 10, not 7: without
+the conversion Media3 rates profile 7 Blu-ray remuxes as beyond the decoders,
+plays them on the profile 5 decoder and never tunnels them. Converted, a
+FEL remux plays tunneled without drops in a release build; the debug build
+is too slow for the per-frame work (half the frames dropped, decoder
+flushes), so measure playback with a release build.
 
 ## Development environment
 
@@ -283,7 +310,10 @@ composite build (`settings.gradle.kts`) in place of the
 it (run after `git submodule update --init` and after an AGP bump; the build
 fails with a message when needed):
 
-- applies `third_party/patches/nextlib.patch`: adds the VC-1 decoder and
+- applies `third_party/patches/nextlib.patch`: adds the AC-3 encoder
+  (`ffac3enc.cpp`, `FfmpegAc3Encoder`; regenerate the patch with
+  `git -C third_party/nextlib diff HEAD -- . ':(exclude)gradle/libs.versions.toml'`,
+  after `git add -N` for new files), DTS Express decoding, the VC-1 decoder and
   the VC-1 speed-ups (timestamps, two decoder instances in
   `split_decoder.h`, skipping B frames when late), builds only the ARM ABIs
   (so no FFmpeg on the x86 emulator), uses the JDK from the flake, applies

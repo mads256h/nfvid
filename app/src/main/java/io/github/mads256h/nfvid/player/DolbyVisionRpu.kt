@@ -38,6 +38,125 @@ internal object DolbyVisionRpu {
     fun make(peak: Double, curve: BrightnessCurve): ByteArray =
         checkNotNull(change(PROFILE_8_RPU.hexToByteArray(), curve, peak)).nal
 
+    /**
+     * Converts a profile 7 RPU (base layer plus enhancement layer) to profile
+     * 8.1, for decoding the base layer alone, like `dovi_tool -m 2`: no
+     * enhancement layer (residual) and its NLQ data gone, mapping curves
+     * no-op, the display management metadata kept. [nal] as for [brighten].
+     * Null if it is no profile 7 RPU this code understands.
+     */
+    fun toProfile81(nal: ByteArray): ByteArray? {
+        val rpu = unescape(nal)
+        var end = rpu.size
+        while (end > 0 && rpu[end - 1] == 0.toByte()) end--
+        if (end < 12 || rpu[2].toInt() != RPU_PREFIX || rpu[end - 1] != 0x80.toByte()) return null
+        val crcAt = end - 5
+        if (BitReader(rpu, crcAt * 8).u(32) != crc32(rpu, 3, crcAt)) return null
+        return try {
+            val out = convert(rpu, crcAt) ?: return null
+            out.align()
+            out.put(32, crc32(out.data, 3, out.position / 8).toLong())
+            out.put(8, 0x80)
+            escape(out.data, out.position / 8)
+        } catch (_: IndexOutOfBoundsException) {
+            null
+        }
+    }
+
+    private fun convert(rpu: ByteArray, end: Int): BitWriter? {
+        val bits = BitReader(rpu, 3 * 8)
+        if (bits.u(6) != 2) return null // rpu_type
+        val format = bits.u(11)
+        bits.skip(8) // profile, level
+        if (!bits.flag()) return null // vdr_seq_info_present_flag
+        bits.skip(1) // chroma_resampling_explicit_filter_flag
+        if (bits.u(2) != 0) return null // coefficient_data_type: fixed point
+        val fraction = bits.ue()
+        bits.skip(3) // vdr_rpu_normalized_idc, bl_video_full_range_flag
+        if (format and 0x700 != 0 || fraction !in 1..32) return null
+        val baseDepth = bits.ue() + 8
+        val enhancementDepth = (bits.ue() and 0xFF) + 8
+        bits.ue() // vdr_bit_depth_minus8
+        bits.skip(4) // spatial_resampling_filter_flag, reserved
+        val flagsAt = bits.position
+        val elResampling = bits.flag()
+        val residual = !bits.flag() // disable_residual_flag
+        if (!elResampling && !residual) return null // profile 8 already
+        val dmPresent = bits.flag()
+        val usePrevious = bits.flag()
+
+        val out = BitWriter(rpu.size + MAX_CURVE_BYTES)
+        out.copy(rpu, 0, flagsAt)
+        out.put(1, 0) // el_spatial_resampling_filter_flag
+        out.put(1, 1) // disable_residual_flag
+        out.copy(rpu, flagsAt + 2, bits.position)
+        if (usePrevious) {
+            val from = bits.position
+            bits.ue() // prev_vdr_rpu_id
+            out.copy(rpu, from, bits.position)
+        } else {
+            val from = bits.position
+            repeat(3) { bits.ue() } // rpu id, color space, chroma format
+            out.copy(rpu, from, bits.position)
+            skipMapping(bits, baseDepth, enhancementDepth, residual, fraction)
+            out.noOpMapping(baseDepth, fraction)
+        }
+        if (!dmPresent) return out
+        // Display management: copied. Its extension blocks start at a byte,
+        // which the shorter mapping moved: re-aligned.
+        val dmAt = bits.position
+        repeat(3) { bits.ue() } // dm metadata ids, scene_refresh_flag
+        bits.skip(9 * 16 + 3 * 32 + 9 * 16) // ycc_to_rgb, offsets, rgb_to_lms
+        bits.skip(16 + 16 + 16 + 32) // signal_eotf and its parameters
+        bits.skip(5 + 2 + 2 + 2 + 12 + 12 + 10) // signal format, source min / max / diagonal
+        val blocks = bits.ue() // num_ext_blocks
+        out.copy(rpu, dmAt, bits.position)
+        if (blocks > 0) {
+            bits.align()
+            out.align()
+        }
+        if (bits.position > end * 8) return null
+        out.copy(rpu, bits.position, end * 8)
+        return out
+    }
+
+    /** Skips the mapping after its ids: pivots, NLQ pivots, partitions, curves (any kind) and NLQ data. */
+    private fun skipMapping(bits: BitReader, baseDepth: Int, enhancementDepth: Int, residual: Boolean, fraction: Int) {
+        val pieces = List(3) {
+            val pivots = bits.ue() + 2
+            bits.skip(pivots * baseDepth)
+            pivots - 1
+        }
+        if (residual) {
+            if (bits.u(3) != 0) unsupported("NLQ method") // nlq_method_idc: linear dead zone
+            bits.skip(2 * baseDepth) // nlq_pred_pivot_value
+        }
+        if (bits.ue() != 0 || bits.ue() != 0) unsupported("partitions")
+        for (count in pieces) {
+            repeat(count) {
+                if (bits.ue() == 0) { // polynomial
+                    val order = bits.ue() + 1
+                    if (order == 1 && bits.flag()) unsupported("linear interpolation")
+                    repeat(order + 1) { bits.coefficient(fraction) }
+                } else { // MMR
+                    val order = bits.u(2) + 1
+                    repeat(1 + order * 7) { bits.coefficient(fraction) }
+                }
+            }
+        }
+        if (residual) {
+            repeat(3) {
+                bits.skip(enhancementDepth) // nlq_offset
+                bits.ue() // vdr_in_max_int
+                bits.skip(fraction)
+                repeat(2) { // slope, threshold
+                    bits.ue()
+                    bits.skip(fraction)
+                }
+            }
+        }
+    }
+
     /** @param newPeak replaces the stated peaks of the scene and the mastering display. */
     private fun change(nal: ByteArray, curve: BrightnessCurve, newPeak: Double?): Result? {
         val rpu = unescape(nal)
@@ -281,6 +400,26 @@ internal object DolbyVisionRpu {
 
         fun align() {
             position = (position + 7) / 8 * 8
+        }
+
+        /** A mapping that changes nothing (after its ids), with straight lines from 0 to the top code value. */
+        fun noOpMapping(baseDepth: Int, fraction: Int) {
+            repeat(3) {
+                ue(0) // num_pivots_minus2
+                put(baseDepth, 0)
+                put(baseDepth, (1L shl baseDepth) - 1)
+            }
+            ue(0) // num_x_partitions_minus1
+            ue(0) // num_y_partitions_minus1
+            repeat(3) {
+                ue(0) // mapping_idc: polynomial
+                ue(0) // poly_order_minus1
+                bit(0) // linear_interp_flag
+                ue(0) // 0
+                put(fraction, 0)
+                ue(1) // 1
+                put(fraction, 0)
+            }
         }
 
         fun pivots(curve: PiecewiseCurve, depth: Int) {

@@ -57,11 +57,15 @@ object MediaDescriptions {
         else -> mimeType
     }
 
-    /** "Dolby Vision 8.6", "HDR10", "HLG" or "SDR". */
+    /** "Dolby Vision 8.6", "Dolby Vision 7.6 as 8.1" (see [DolbyVisionProfile7]), "HDR10", "HLG" or "SDR". */
+    @OptIn(UnstableApi::class)
     fun dynamicRange(format: Format): String {
         if (format.sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION) {
-            val profile = format.codecs?.split('.')?.drop(1)?.joinToString(".") { it.trimStart('0').ifEmpty { "0" } }
-            return if (profile.isNullOrEmpty()) "Dolby Vision" else "Dolby Vision $profile"
+            val converted = format.customData as? DolbyVisionProfile7.Converted
+            val codecs = converted?.codecs ?: format.codecs
+            val profile = codecs?.split('.')?.drop(1)?.joinToString(".") { it.trimStart('0').ifEmpty { "0" } }
+            if (profile.isNullOrEmpty()) return "Dolby Vision"
+            return if (converted != null) "Dolby Vision $profile as 8.1" else "Dolby Vision $profile"
         }
         return when (format.colorInfo?.colorTransfer) {
             C.COLOR_TRANSFER_ST2084 -> "HDR10"

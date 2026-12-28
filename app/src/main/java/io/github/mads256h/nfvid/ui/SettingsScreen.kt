@@ -23,6 +23,7 @@ import io.github.mads256h.nfvid.R
 import io.github.mads256h.nfvid.arr.ArrKind
 import io.github.mads256h.nfvid.arr.ArrRepository
 import io.github.mads256h.nfvid.arr.ArrServers
+import io.github.mads256h.nfvid.data.DtsOutput
 import io.github.mads256h.nfvid.data.Language
 import io.github.mads256h.nfvid.data.LanguageKind
 import io.github.mads256h.nfvid.data.Languages
@@ -52,7 +53,7 @@ fun SettingsScreen(
     TvScreen {
         Text("Settings", style = MaterialTheme.typography.headlineMedium)
         val current = prefs ?: return@TvScreen
-        val keys = listOf("audio", "subtitles", "tunneling") + ArrKind.entries.map { it.name }
+        val keys = listOf("audio", "subtitles", "tunneling", "dts", "profile7") + ArrKind.entries.map { it.name }
         LazyColumn(state = rememberLazyListState(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             item(key = "audio") {
                 ListItem(
@@ -88,6 +89,38 @@ fun SettingsScreen(
                         Text("The TV's video pipeline shows the frames itself. Also in the player's stats panel (OK).")
                     },
                     modifier = with(focus) { Modifier.trackFocus("tunneling", keys) },
+                )
+            }
+            item(key = "dts") {
+                val output = current.dtsOutput
+                ListItem(
+                    selected = false,
+                    onClick = {
+                        val next = DtsOutput.entries[(output.ordinal + 1) % DtsOutput.entries.size]
+                        scope.launch { settings.setDtsOutput(next) }
+                    },
+                    headlineContent = { Text("DTS audio: ${output.label}") },
+                    supportingContent = { Text("${output.description}. OK to change.") },
+                    modifier = with(focus) { Modifier.trackFocus("dts", keys) },
+                )
+            }
+            item(key = "profile7") {
+                ListItem(
+                    selected = false,
+                    onClick = { scope.launch { settings.setProfile7As81(!current.profile7As81) } },
+                    headlineContent = {
+                        Text("Dolby Vision profile 7: ${if (current.profile7As81) "play as 8.1" else "play as it is"}")
+                    },
+                    supportingContent = {
+                        Text(
+                            if (current.profile7As81) {
+                                "Without the enhancement layer, on the TV's profile 8 decoder: can play tunneled. OK to change."
+                            } else {
+                                "On the TV's first Dolby Vision decoder, which doesn't list profile 7: never tunneled. OK to change."
+                            },
+                        )
+                    },
+                    modifier = with(focus) { Modifier.trackFocus("profile7", keys) },
                 )
             }
             items(ArrKind.entries, key = { it.name }) { kind ->

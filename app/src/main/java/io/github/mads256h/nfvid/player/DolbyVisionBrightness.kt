@@ -28,6 +28,9 @@ import java.nio.ByteOrder
  * plays through the Dolby Vision decoder, with metadata made here: the picture
  * data of Dolby Vision profile 8.1 is the same as HDR10's. Changing between
  * the two needs a new decoder, see [needsRestart].
+ *
+ * Dolby Vision profile 7 played as 8.1 ([DolbyVisionProfile7]) loses its
+ * enhancement layer and gets converted RPUs here too, before the change.
  */
 @OptIn(UnstableApi::class)
 class DolbyVisionBrightness {
@@ -74,7 +77,8 @@ class DolbyVisionBrightness {
         failed = false
         if (configuration.codecInfo.codecMimeType == MimeTypes.VIDEO_DOLBY_VISION) {
             video = Video.DolbyVision
-            return@Factory Adapter(factory.createAdapter(configuration), null)
+            val profile7 = configuration.format.customData is DolbyVisionProfile7.Converted
+            return@Factory Adapter(factory.createAdapter(configuration), null, profile7)
         }
         val dolbyVision = dolbyVisionConfiguration(configuration)
         val peak = peakNits(configuration.format)
@@ -85,7 +89,7 @@ class DolbyVisionBrightness {
                 Log.i(TAG, "Playing HDR10 as Dolby Vision with ${dolbyVision.codecInfo.name} to change the brightness")
                 video = Video.Hdr10AsDolbyVision
                 convertingDecoder = dolbyVision.codecInfo.name
-                return@Factory Adapter(adapter, pq(peak.mastering))
+                return@Factory Adapter(adapter, pq(peak.mastering), false)
             } catch (e: Exception) {
                 Log.w(TAG, "The Dolby Vision decoder does not take this HDR10 video", e)
                 video = Video.Other
@@ -125,10 +129,14 @@ class DolbyVisionBrightness {
         return Peak(nits(17).takeIf { it in 100..10_000 } ?: DEFAULT_MASTERING_NITS, nits(21))
     }
 
-    /** @param convertedPeak for HDR10 as Dolby Vision: the mastering display's peak in PQ. */
+    /**
+     * @param convertedPeak for HDR10 as Dolby Vision: the mastering display's peak in PQ.
+     * @param profile7 Dolby Vision profile 7 played as 8.1 (see [DolbyVisionProfile7]).
+     */
     private inner class Adapter(
         private val codec: MediaCodecAdapter,
         private val convertedPeak: Double?,
+        private val profile7: Boolean,
     ) : ForwardingMediaCodecAdapter(codec) {
         // Made metadata is the same for every frame of a level.
         private var madeRpu: ByteArray? = null
@@ -141,18 +149,43 @@ class DolbyVisionBrightness {
             super.queueInputBuffer(index, offset, newSize, presentationTimeUs, flags)
         }
 
-        /** Changes or adds the RPU at the end of the frame; returns the frame's new size. */
+        private var profile7Logged = false
+
+        /**
+         * Changes or adds the RPU at the end of the frame, and for [profile7]
+         * drops the enhancement layer before it; returns the frame's new size.
+         */
         private fun brighten(buffer: ByteBuffer, offset: Int, size: Int): Int {
             val end = offset + size
             val level = level
             val start = findRpu(buffer, offset, end)
             if (start >= 0) {
-                val nal = ByteArray(end - start)
-                for (i in nal.indices) nal[i] = buffer.get(start + i)
+                val original = ByteArray(end - start)
+                for (i in original.indices) original[i] = buffer.get(start + i)
+                var nal = original
+                var at = start // where the RPU goes, after a start code
+                if (profile7) {
+                    val layer = enhancementLayerStart(buffer, offset, start)
+                    if (layer >= 0) at = layer + START_CODE.size
+                    val converted = DolbyVisionRpu.toProfile81(nal)
+                    if (converted != null) nal = converted
+                    if (!profile7Logged) {
+                        profile7Logged = true
+                        Log.i(
+                            TAG,
+                            "Profile 7 as 8.1: enhancement layer ${if (layer >= 0) "${start - layer} bytes, dropped" else "not found"}, " +
+                                "RPU ${if (converted != null) "converted" else "left as it is"}",
+                        )
+                    }
+                }
                 val result = DolbyVisionRpu.brighten(nal, CURVES[level])
                 if (result != null && result.scenePeak != scenePeak) scenePeak = result.scenePeak
-                if (level == 0) return size
-                if (result != null && write(buffer, start, result.nal)) return start + result.nal.size - offset
+                if (level > 0) {
+                    if (result != null) nal = result.nal else cannotBrighten(found = true)
+                }
+                if (at == start && nal === original) return size
+                if (at != start) write(buffer, at - START_CODE.size, START_CODE)
+                return if (write(buffer, at, nal)) at + nal.size - offset else size
             } else if (convertedPeak != null) {
                 if (madeLevel != level) {
                     madeRpu = START_CODE + DolbyVisionRpu.make(convertedPeak, CURVES[level])
@@ -163,9 +196,13 @@ class DolbyVisionBrightness {
             } else if (level == 0) {
                 return size
             }
-            if (!failed) Log.w(TAG, "Cannot brighten a frame: no usable RPU (found: ${start >= 0})")
-            failed = true
+            cannotBrighten(found = false)
             return size
+        }
+
+        private fun cannotBrighten(found: Boolean) {
+            if (!failed) Log.w(TAG, "Cannot brighten a frame: no usable RPU (found: $found)")
+            failed = true
         }
 
         private fun write(buffer: ByteBuffer, at: Int, bytes: ByteArray): Boolean {
@@ -173,6 +210,25 @@ class DolbyVisionBrightness {
             buffer.limit(buffer.capacity())
             for (i in bytes.indices) buffer.put(at + i, bytes[i])
             return true
+        }
+
+        /**
+         * Where the enhancement layer before the RPU at [rpu] (after its start
+         * code) begins, at its first start code; -1 if there is none. Profile
+         * 7 in one track carries it as NAL units of type 63 (UNSPEC63), each
+         * an enhancement layer NAL unit, between the picture and the RPU.
+         * Searched backwards: NAL unit data never holds 00 00 01.
+         */
+        private fun enhancementLayerStart(buffer: ByteBuffer, offset: Int, rpu: Int): Int {
+            var first = -1
+            var next = rpu - 3 // the start code of the NAL unit after the one searched for
+            while (true) {
+                var i = next - 3
+                while (i >= offset && !(buffer.get(i).toInt() == 0 && buffer.get(i + 1).toInt() == 0 && buffer.get(i + 2).toInt() == 1)) i--
+                if (i < offset || (buffer.get(i + 3).toInt() shr 1 and 0x3F) != ENHANCEMENT_LAYER_NAL) return first
+                first = if (i > offset && buffer.get(i - 1).toInt() == 0) i - 1 else i
+                next = i
+            }
         }
 
         /** The position after the start code of the RPU, the frame's last NAL unit, or -1. */
@@ -197,5 +253,6 @@ class DolbyVisionBrightness {
         private const val MAX_RPU_SIZE = 4096
         private const val DEFAULT_MASTERING_NITS = 1000
         private val START_CODE = byteArrayOf(0, 0, 0, 1)
+        private const val ENHANCEMENT_LAYER_NAL = 63
     }
 }

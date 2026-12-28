@@ -12,10 +12,10 @@ index ed5ab9c..92a8c69 100644
      inputs.property("cmakeVersion", libs.versions.cmake.get())
      outputs.dir(file("ffmpeg/output"))
 diff --git a/ffmpeg/setup.sh b/ffmpeg/setup.sh
-index ca8c05a..c049413 100755
+index ca8c05a..f5de2da 100755
 --- a/ffmpeg/setup.sh
 +++ b/ffmpeg/setup.sh
-@@ -18,14 +18,25 @@ BASE_DIR=$(cd "$(dirname "$0")" && pwd)
+@@ -18,14 +18,27 @@ BASE_DIR=$(cd "$(dirname "$0")" && pwd)
  BUILD_DIR=$BASE_DIR/build
  OUTPUT_DIR=$BASE_DIR/output
  SOURCES_DIR=$BASE_DIR/sources
@@ -40,10 +40,22 @@ index ca8c05a..c049413 100755
  ANDROID_PLATFORM=21
 -ENABLED_DECODERS="vorbis opus flac alac pcm_mulaw pcm_alaw mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd h264 hevc mpeg2video mpegvideo vp8 vp9 libdav1d pgssub dvdsub dvbsub"
 +ENABLED_DECODERS="vorbis opus flac alac pcm_mulaw pcm_alaw mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd h264 hevc mpeg2video mpegvideo vp8 vp9 libdav1d pgssub dvdsub dvbsub vc1"
++# nfvid: re-encodes surround audio to Dolby Digital for sound bars without DTS.
++ENABLED_ENCODERS="ac3"
  JOBS=$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || sysctl -n hw.physicalcpu 2>/dev/null || echo 4)
  
  # Gradle supplies these; standalone callers use the same pinned versions.
-@@ -276,6 +287,11 @@ fi
+@@ -172,6 +185,9 @@ function buildFfmpeg() {
+   for decoder in $ENABLED_DECODERS; do
+     COMMON_OPTIONS="${COMMON_OPTIONS} --enable-decoder=${decoder}"
+   done
++  for encoder in $ENABLED_ENCODERS; do
++    COMMON_OPTIONS="${COMMON_OPTIONS} --enable-encoder=${encoder}"
++  done
+ 
+   # Build FFmpeg for each architecture and platform
+   for ABI in $ANDROID_ABIS; do
+@@ -276,6 +292,11 @@ fi
  if [[ ! -d "$FFMPEG_DIR" ]]; then
    downloadSource "https://ffmpeg.org/releases/ffmpeg-${FFMPEG_VERSION}.tar.gz" "$FFMPEG_DIR"
  fi
@@ -55,7 +67,7 @@ index ca8c05a..c049413 100755
  if [[ ! -d "$DAV1D_DIR" ]]; then
    downloadSource "https://github.com/videolan/dav1d/archive/refs/tags/${DAV1D_VERSION}.tar.gz" "$DAV1D_DIR"
  fi
-@@ -309,3 +325,4 @@ for entry in "libass-$LIBASS_VERSION/COPYING" "freetype-$FREETYPE_VERSION/docs/F
+@@ -309,3 +330,4 @@ for entry in "libass-$LIBASS_VERSION/COPYING" "freetype-$FREETYPE_VERSION/docs/F
    cp "$SOURCES_DIR/$entry" "$OUTPUT_DIR/licenses/native-dependencies/$entry"
  done
  buildFfmpeg
@@ -91,6 +103,291 @@ index f21be9e..a1b6f5d 100644
          }
      }
  
+diff --git a/media3ext/src/main/cpp/CMakeLists.txt b/media3ext/src/main/cpp/CMakeLists.txt
+index 3035483..ad633ee 100644
+--- a/media3ext/src/main/cpp/CMakeLists.txt
++++ b/media3ext/src/main/cpp/CMakeLists.txt
+@@ -40,7 +40,8 @@ add_library(${CMAKE_PROJECT_NAME} SHARED
+         ffaudio.cpp
+         ffvideo.cpp
+         fftext.cpp
+-        ffextractor.cpp)
++        ffextractor.cpp
++        ffac3enc.cpp)
+ 
+ set(CMAKE_SHARED_LINKER_FLAGS "${CMAKE_SHARED_LINKER_FLAGS} -Wl,-z,max-page-size=16384")
+ 
+diff --git a/media3ext/src/main/cpp/ffac3enc.cpp b/media3ext/src/main/cpp/ffac3enc.cpp
+new file mode 100644
+index 0000000..23163cf
+--- /dev/null
++++ b/media3ext/src/main/cpp/ffac3enc.cpp
+@@ -0,0 +1,265 @@
++// AC-3 (Dolby Digital) encoder for nfvid: turns decoded surround PCM into
++// AC-3 frames that can be bitstreamed to a sound bar or AVR which doesn't
++// take the original format (e.g. DTS).
++
++#include <jni.h>
++#include <android/log.h>
++#include <cstring>
++#include "ffcommon.h"
++
++extern "C" {
++#include <libavcodec/avcodec.h>
++#include <libavutil/audio_fifo.h>
++#include <libavutil/channel_layout.h>
++#include <libavutil/opt.h>
++#include <libswresample/swresample.h>
++}
++
++#define ENC_TAG "nfvid_ac3enc"
++#define ENC_LOGE(...) ((void)__android_log_print(ANDROID_LOG_ERROR, ENC_TAG, __VA_ARGS__))
++
++struct Ac3Encoder {
++    AVCodecContext *codec = nullptr;
++    SwrContext *swr = nullptr;
++    AVAudioFifo *fifo = nullptr;
++    AVFrame *frame = nullptr;
++    AVPacket *packet = nullptr;
++    int inputChannels = 0;
++    int inputBytesPerSample = 0;
++    AVSampleFormat inputFormat = AV_SAMPLE_FMT_NONE;
++    int inputRate = 0;
++    // Converted samples waiting for the next swr_convert output.
++    float **converted = nullptr;
++    int convertedCapacity = 0;
++};
++
++/** The layout of [channels] channels in Android's (WAVE) channel order. */
++static AVChannelLayout androidLayout(int channels) {
++    switch (channels) {
++        case 3: return AV_CHANNEL_LAYOUT_SURROUND;       // FL FR FC
++        case 4: return AV_CHANNEL_LAYOUT_QUAD;           // FL FR BL BR
++        case 5: return AV_CHANNEL_LAYOUT_5POINT0_BACK;   // FL FR FC BL BR
++        case 6: return AV_CHANNEL_LAYOUT_5POINT1_BACK;   // FL FR FC LFE BL BR
++        case 7: return AV_CHANNEL_LAYOUT_6POINT1;        // FL FR FC LFE BC SL SR
++        case 8: return AV_CHANNEL_LAYOUT_7POINT1;        // FL FR FC LFE BL BR SL SR
++        default: {
++            AVChannelLayout layout;
++            av_channel_layout_default(&layout, channels);
++            return layout;
++        }
++    }
++}
++
++static void releaseEncoder(Ac3Encoder *e) {
++    if (!e) return;
++    avcodec_free_context(&e->codec);
++    swr_free(&e->swr);
++    if (e->fifo) av_audio_fifo_free(e->fifo);
++    av_frame_free(&e->frame);
++    av_packet_free(&e->packet);
++    if (e->converted) {
++        av_freep(&e->converted[0]);
++        av_freep(&e->converted);
++    }
++    delete e;
++}
++
++static bool ensureConvertedCapacity(Ac3Encoder *e, int samples) {
++    if (samples <= e->convertedCapacity) return true;
++    if (e->converted) {
++        av_freep(&e->converted[0]);
++        av_freep(&e->converted);
++    }
++    int channels = e->codec->ch_layout.nb_channels;
++    if (av_samples_alloc_array_and_samples((uint8_t ***) &e->converted, nullptr, channels, samples,
++                                           AV_SAMPLE_FMT_FLTP, 0) < 0) {
++        e->convertedCapacity = 0;
++        return false;
++    }
++    e->convertedCapacity = samples;
++    return true;
++}
++
++extern "C" {
++
++/**
++ * Creates an encoder for interleaved PCM ([isFloat]: 32-bit float, else
++ * 16-bit) with [channels] channels at [sampleRate] Hz. Returns 0 on failure.
++ * More than 6 channels are downmixed to 5.1; rates AC-3 can't carry are
++ * resampled to 48 kHz (see ffmpegAc3OutputSampleRate).
++ */
++JNIEXPORT jlong JNICALL
++Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegAc3Encoder_ffmpegAc3Create(
++        JNIEnv *, jclass, jint channels, jint sampleRate, jboolean isFloat, jint bitrate) {
++    const AVCodec *codec = avcodec_find_encoder(AV_CODEC_ID_AC3);
++    if (!codec) {
++        ENC_LOGE("No AC-3 encoder in this FFmpeg build");
++        return 0;
++    }
++    auto *e = new Ac3Encoder();
++    e->inputChannels = channels;
++    e->inputRate = sampleRate;
++    e->inputFormat = isFloat ? AV_SAMPLE_FMT_FLT : AV_SAMPLE_FMT_S16;
++    e->inputBytesPerSample = isFloat ? 4 : 2;
++
++    AVChannelLayout inLayout = androidLayout(channels);
++    AVChannelLayout outLayout = channels > 6 ? androidLayout(6) : inLayout;
++    int outRate = (sampleRate == 48000 || sampleRate == 44100 || sampleRate == 32000) ? sampleRate : 48000;
++
++    e->codec = avcodec_alloc_context3(codec);
++    e->codec->sample_fmt = AV_SAMPLE_FMT_FLTP;
++    e->codec->sample_rate = outRate;
++    e->codec->bit_rate = bitrate;
++    av_channel_layout_copy(&e->codec->ch_layout, &outLayout);
++    int result = avcodec_open2(e->codec, codec, nullptr);
++    if (result < 0) {
++        logError("avcodec_open2 (AC-3 encoder)", result);
++        releaseEncoder(e);
++        return 0;
++    }
++
++    result = swr_alloc_set_opts2(&e->swr, &outLayout, AV_SAMPLE_FMT_FLTP, outRate,
++                                 &inLayout, e->inputFormat, sampleRate, 0, nullptr);
++    if (result < 0 || (result = swr_init(e->swr)) < 0) {
++        logError("swr_init (AC-3 encoder)", result);
++        releaseEncoder(e);
++        return 0;
++    }
++
++    e->fifo = av_audio_fifo_alloc(AV_SAMPLE_FMT_FLTP, outLayout.nb_channels, e->codec->frame_size * 4);
++    e->frame = av_frame_alloc();
++    e->packet = av_packet_alloc();
++    if (!e->fifo || !e->frame || !e->packet) {
++        releaseEncoder(e);
++        return 0;
++    }
++    e->frame->nb_samples = e->codec->frame_size;
++    e->frame->format = AV_SAMPLE_FMT_FLTP;
++    e->frame->sample_rate = outRate;
++    av_channel_layout_copy(&e->frame->ch_layout, &outLayout);
++    if (av_frame_get_buffer(e->frame, 0) < 0) {
++        releaseEncoder(e);
++        return 0;
++    }
++    return (jlong) e;
++}
++
++JNIEXPORT jint JNICALL
++Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegAc3Encoder_ffmpegAc3OutputSampleRate(
++        JNIEnv *, jclass, jlong handle) {
++    return ((Ac3Encoder *) handle)->codec->sample_rate;
++}
++
++JNIEXPORT jint JNICALL
++Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegAc3Encoder_ffmpegAc3OutputChannelCount(
++        JNIEnv *, jclass, jlong handle) {
++    return ((Ac3Encoder *) handle)->codec->ch_layout.nb_channels;
++}
++
++JNIEXPORT jint JNICALL
++Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegAc3Encoder_ffmpegAc3FrameSize(
++        JNIEnv *, jclass, jlong handle) {
++    return ((Ac3Encoder *) handle)->codec->frame_size;
++}
++
++/** The encoder's delay in output samples (AC-3: 256). */
++JNIEXPORT jint JNICALL
++Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegAc3Encoder_ffmpegAc3Delay(
++        JNIEnv *, jclass, jlong handle) {
++    return ((Ac3Encoder *) handle)->codec->initial_padding;
++}
++
++/**
++ * Converts [size] bytes of interleaved PCM from the direct buffer [input]
++ * (from [offset]) and queues them for encoding. Returns false on failure.
++ */
++JNIEXPORT jboolean JNICALL
++Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegAc3Encoder_ffmpegAc3Queue(
++        JNIEnv *env, jclass, jlong handle, jobject input, jint offset, jint size) {
++    auto *e = (Ac3Encoder *) handle;
++    auto *data = (const uint8_t *) env->GetDirectBufferAddress(input);
++    if (!data) return JNI_FALSE;
++    data += offset;
++    int inSamples = size / (e->inputBytesPerSample * e->inputChannels);
++    int outSamples = swr_get_out_samples(e->swr, inSamples);
++    if (outSamples <= 0) return JNI_TRUE;
++    if (!ensureConvertedCapacity(e, outSamples)) return JNI_FALSE;
++    const uint8_t *in[] = {data};
++    int converted = swr_convert(e->swr, (uint8_t **) e->converted, outSamples, in, inSamples);
++    if (converted < 0) {
++        logError("swr_convert (AC-3 encoder)", converted);
++        return JNI_FALSE;
++    }
++    if (converted > 0 && av_audio_fifo_write(e->fifo, (void **) e->converted, converted) < converted) {
++        return JNI_FALSE;
++    }
++    return JNI_TRUE;
++}
++
++/** Samples queued that don't fill a whole frame yet. */
++JNIEXPORT jint JNICALL
++Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegAc3Encoder_ffmpegAc3QueuedSamples(
++        JNIEnv *, jclass, jlong handle) {
++    return av_audio_fifo_size(((Ac3Encoder *) handle)->fifo);
++}
++
++/**
++ * Encodes the next whole frame of queued samples into the direct buffer
++ * [output] (from position 0). With [padToFrame], a partial frame is filled
++ * up with silence (end of stream). Returns the AC-3 frame's size, 0 when
++ * there aren't enough samples, or a negative value on failure.
++ */
++JNIEXPORT jint JNICALL
++Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegAc3Encoder_ffmpegAc3Encode(
++        JNIEnv *env, jclass, jlong handle, jobject output, jint capacity, jboolean padToFrame) {
++    auto *e = (Ac3Encoder *) handle;
++    int frameSize = e->codec->frame_size;
++    int queued = av_audio_fifo_size(e->fifo);
++    if (queued == 0 || (queued < frameSize && !padToFrame)) return 0;
++    if (av_frame_make_writable(e->frame) < 0) return -1;
++    int read = av_audio_fifo_read(e->fifo, (void **) e->frame->data, frameSize);
++    if (read < 0) return -1;
++    if (read < frameSize) {
++        av_samples_set_silence(e->frame->data, read, frameSize - read,
++                               e->codec->ch_layout.nb_channels, AV_SAMPLE_FMT_FLTP);
++    }
++    int result = avcodec_send_frame(e->codec, e->frame);
++    if (result < 0) {
++        logError("avcodec_send_frame (AC-3)", result);
++        return -1;
++    }
++    result = avcodec_receive_packet(e->codec, e->packet);
++    if (result == AVERROR(EAGAIN)) return 0;
++    if (result < 0) {
++        logError("avcodec_receive_packet (AC-3)", result);
++        return -1;
++    }
++    int bytes = e->packet->size;
++    auto *out = (uint8_t *) env->GetDirectBufferAddress(output);
++    if (!out || bytes > capacity) {
++        av_packet_unref(e->packet);
++        return -1;
++    }
++    memcpy(out, e->packet->data, bytes);
++    av_packet_unref(e->packet);
++    return bytes;
++}
++
++/** Drops queued samples (a seek or track change). */
++JNIEXPORT void JNICALL
++Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegAc3Encoder_ffmpegAc3Reset(
++        JNIEnv *, jclass, jlong handle) {
++    auto *e = (Ac3Encoder *) handle;
++    av_audio_fifo_reset(e->fifo);
++    // Drop what the resampler holds back as well.
++    swr_close(e->swr);
++    swr_init(e->swr);
++}
++
++JNIEXPORT void JNICALL
++Java_io_github_anilbeesetti_nextlib_media3ext_ffdecoder_FfmpegAc3Encoder_ffmpegAc3Release(
++        JNIEnv *, jclass, jlong handle) {
++    releaseEncoder((Ac3Encoder *) handle);
++}
++
++}
 diff --git a/media3ext/src/main/cpp/ffvideo.cpp b/media3ext/src/main/cpp/ffvideo.cpp
 index 70f0962..1ba7ca7 100644
 --- a/media3ext/src/main/cpp/ffvideo.cpp
@@ -671,10 +968,129 @@ index 0000000..6932aaf
 +    int64_t lost_baseline_ = 0;
 +    bool counting_lost_ = false;
 +};
+diff --git a/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegAc3Encoder.java b/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegAc3Encoder.java
+new file mode 100644
+index 0000000..74a1f63
+--- /dev/null
++++ b/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegAc3Encoder.java
+@@ -0,0 +1,104 @@
++package io.github.anilbeesetti.nextlib.media3ext.ffdecoder;
++
++import androidx.annotation.Nullable;
++import androidx.media3.common.util.UnstableApi;
++import java.nio.ByteBuffer;
++
++/**
++ * FFmpeg's AC-3 (Dolby Digital) encoder, for re-encoding decoded surround
++ * audio (added for nfvid). Takes interleaved PCM in Android's channel order;
++ * more than 6 channels are downmixed to 5.1, sample rates AC-3 can't carry
++ * are resampled to 48 kHz. Not thread safe.
++ */
++@UnstableApi
++public final class FfmpegAc3Encoder {
++
++  /** The largest AC-3 frame (640 kbit/s at 32 kHz). */
++  public static final int MAX_FRAME_BYTES = 3840;
++
++  private long handle;
++
++  public final int outputSampleRate;
++  public final int outputChannelCount;
++  /** Samples per channel in one AC-3 frame (1536). */
++  public final int frameSize;
++  /** The encoder's delay, in output samples. */
++  public final int delay;
++
++  private FfmpegAc3Encoder(long handle) {
++    this.handle = handle;
++    outputSampleRate = ffmpegAc3OutputSampleRate(handle);
++    outputChannelCount = ffmpegAc3OutputChannelCount(handle);
++    frameSize = ffmpegAc3FrameSize(handle);
++    delay = ffmpegAc3Delay(handle);
++  }
++
++  /**
++   * Creates an encoder for PCM with the given layout ([isFloat]: 32-bit float,
++   * else 16-bit), or returns null if FFmpeg isn't available or can't encode it.
++   */
++  @Nullable
++  public static FfmpegAc3Encoder create(int channelCount, int sampleRate, boolean isFloat, int bitrate) {
++    if (!FfmpegLibrary.isAvailable()) return null;
++    long handle = ffmpegAc3Create(channelCount, sampleRate, isFloat, bitrate);
++    return handle == 0 ? null : new FfmpegAc3Encoder(handle);
++  }
++
++  /** Queues the remaining bytes of the direct buffer [input] and consumes them. */
++  public boolean queue(ByteBuffer input) {
++    boolean ok = ffmpegAc3Queue(handle, input, input.position(), input.remaining());
++    input.position(input.limit());
++    return ok;
++  }
++
++  /** Output samples queued but not encoded yet. */
++  public int queuedSamples() {
++    return ffmpegAc3QueuedSamples(handle);
++  }
++
++  /**
++   * Encodes the next frame into the direct buffer [output] (cleared, then
++   * limited to the frame). Returns false when there aren't enough samples
++   * for a frame; with [padToFrame] a last partial frame is padded with
++   * silence.
++   */
++  public boolean encode(ByteBuffer output, boolean padToFrame) throws FfmpegDecoderException {
++    int size = ffmpegAc3Encode(handle, output, output.capacity(), padToFrame);
++    if (size < 0) throw new FfmpegDecoderException("AC-3 encoding failed");
++    output.clear();
++    output.limit(size);
++    return size > 0;
++  }
++
++  /** Drops the queued samples. */
++  public void reset() {
++    ffmpegAc3Reset(handle);
++  }
++
++  public void release() {
++    if (handle != 0) {
++      ffmpegAc3Release(handle);
++      handle = 0;
++    }
++  }
++
++  private static native long ffmpegAc3Create(int channels, int sampleRate, boolean isFloat, int bitrate);
++
++  private static native int ffmpegAc3OutputSampleRate(long handle);
++
++  private static native int ffmpegAc3OutputChannelCount(long handle);
++
++  private static native int ffmpegAc3FrameSize(long handle);
++
++  private static native int ffmpegAc3Delay(long handle);
++
++  private static native boolean ffmpegAc3Queue(long handle, ByteBuffer input, int offset, int size);
++
++  private static native int ffmpegAc3QueuedSamples(long handle);
++
++  private static native int ffmpegAc3Encode(long handle, ByteBuffer output, int capacity, boolean padToFrame);
++
++  private static native void ffmpegAc3Reset(long handle);
++
++  private static native void ffmpegAc3Release(long handle);
++}
 diff --git a/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegLibrary.java b/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegLibrary.java
-index 24e4efe..e856d01 100644
+index 24e4efe..a902e5e 100644
 --- a/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegLibrary.java
 +++ b/media3ext/src/main/java/io/github/anilbeesetti/nextlib/media3ext/ffdecoder/FfmpegLibrary.java
+@@ -107,7 +107,7 @@ public final class FfmpegLibrary {
+       case MimeTypes.AUDIO_AC3 -> "ac3";
+       case MimeTypes.AUDIO_E_AC3, MimeTypes.AUDIO_E_AC3_JOC -> "eac3";
+       case MimeTypes.AUDIO_TRUEHD -> "truehd";
+-      case MimeTypes.AUDIO_DTS, MimeTypes.AUDIO_DTS_HD -> "dca";
++      case MimeTypes.AUDIO_DTS, MimeTypes.AUDIO_DTS_HD, MimeTypes.AUDIO_DTS_EXPRESS -> "dca";
+       case MimeTypes.AUDIO_VORBIS -> "vorbis";
+       case MimeTypes.AUDIO_OPUS -> "opus";
+       case MimeTypes.AUDIO_AMR_NB -> "amrnb";
 @@ -125,6 +125,7 @@ public final class FfmpegLibrary {
        case MimeTypes.VIDEO_MPEG2 -> "mpeg2video";
        case MimeTypes.VIDEO_VP8 -> "vp8";

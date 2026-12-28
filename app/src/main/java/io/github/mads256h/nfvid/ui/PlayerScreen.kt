@@ -67,7 +67,9 @@ import androidx.tv.material3.Text
 import io.github.mads256h.nfvid.data.PlayerSettings
 import io.github.mads256h.nfvid.data.WatchHistory
 import io.github.mads256h.nfvid.player.DolbyVisionBrightness
+import io.github.mads256h.nfvid.player.DolbyVisionProfile7
 import io.github.mads256h.nfvid.player.PlaybackDiagnostics
+import io.github.mads256h.nfvid.player.SurroundEncoding
 import io.github.mads256h.nfvid.player.TransferMonitor
 import io.github.mads256h.nfvid.player.createPlayer
 import kotlinx.coroutines.delay
@@ -105,9 +107,11 @@ fun PlayerScreen(
     val view = LocalView.current
     val transfers = remember { TransferMonitor() }
     val brightness = remember { DolbyVisionBrightness() }
-    val player = remember { createPlayer(context.applicationContext, httpClient, brightness, transfers) }
+    val surround = remember { SurroundEncoding() }
+    val profile7 = remember { DolbyVisionProfile7() }
+    val player = remember { createPlayer(context.applicationContext, httpClient, brightness, transfers, surround, profile7) }
     val diagnostics = remember(player) {
-        PlaybackDiagnostics(player, view.display, transfers).also(player::addAnalyticsListener)
+        PlaybackDiagnostics(player, view.display, transfers, surround).also(player::addAnalyticsListener)
     }
 
     // The settings choose the tracks and tunneling. Start only once they are
@@ -121,6 +125,8 @@ fun PlayerScreen(
         val current = prefs ?: return@LaunchedEffect
         // Off for this video if tunneled playback froze (see PlaybackDiagnostics).
         val tunneling = diagnostics.updateTunneling(current.tunneling)
+        surround.mode = current.dtsOutput
+        profile7.enabled = current.profile7As81
         player.trackSelectionParameters = (player.trackSelectionParameters as DefaultTrackSelector.Parameters)
             .buildUpon()
             .setTunnelingEnabled(tunneling)

@@ -24,6 +24,7 @@ import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.source.LoadEventInfo
 import androidx.media3.exoplayer.source.MediaLoadData
+import io.github.mads256h.nfvid.data.DtsOutput
 import java.io.IOException
 
 enum class Severity { Warning, Error }
@@ -39,7 +40,8 @@ data class PlaybackIssue(
     val atMs: Long = SystemClock.elapsedRealtime(),
 )
 
-data class AudioOutput(val encoding: Int, val sampleRate: Int, val channels: Int) {
+/** What the audio sink plays; [reencoded]: decoded audio encoded to Dolby Digital (see [SurroundEncoding]). */
+data class AudioOutput(val encoding: Int, val sampleRate: Int, val channels: Int, val reencoded: Boolean = false) {
     val passthrough: Boolean get() = !Util.isEncodingLinearPcm(encoding)
 }
 
@@ -70,6 +72,7 @@ class PlaybackDiagnostics(
     private val player: ExoPlayer,
     private val display: Display?,
     private val transfers: TransferMonitor,
+    private val surround: SurroundEncoding,
 ) : AnalyticsListener {
     private val frameRate = FrameRateMonitor().also(player::setVideoFrameMetadataListener)
 
@@ -467,17 +470,24 @@ class PlaybackDiagnostics(
     }
 
     override fun onAudioTrackInitialized(eventTime: AnalyticsListener.EventTime, config: AudioSink.AudioTrackConfig) {
-        val output = AudioOutput(config.encoding, config.sampleRate, Integer.bitCount(config.channelConfig))
+        val output = AudioOutput(
+            config.encoding,
+            config.sampleRate,
+            Integer.bitCount(config.channelConfig),
+            reencoded = surround.encodingFrom != null,
+        )
         val changed = output != audioOutput
         audioOutput = output
         if (!changed) return // re-created after every seek
         Log.i(
             TAG,
-            "Audio output: ${if (output.passthrough) "passthrough" else "decoded"} " +
+            "Audio output: ${if (output.reencoded) "re-encoded" else if (output.passthrough) "passthrough" else "decoded"} " +
                 "${MediaDescriptions.encoding(output.encoding)}, ${output.sampleRate} Hz, ${output.channels} ch",
         )
         val input = audioFormat
-        if (!output.passthrough && input != null && MediaDescriptions.isPassthroughCapable(input.sampleMimeType)) {
+        // Decoding DTS is expected when the settings ask for it.
+        val chosen = surround.mode != DtsOutput.Passthrough && input?.sampleMimeType in SurroundEncoding.DTS_MIME_TYPES
+        if (!output.passthrough && input != null && MediaDescriptions.isPassthroughCapable(input.sampleMimeType) && !chosen) {
             report(
                 kind = "no-passthrough",
                 severity = Severity.Warning,

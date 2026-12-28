@@ -152,7 +152,11 @@ private fun statsLines(d: PlaybackDiagnostics, s: PlaybackSample, display: Displ
         "Subtitles" to (d.subtitleTrack ?: "off"),
         "Audio output" to (
             d.audioOutput?.let {
-                val how = if (it.passthrough) "passthrough" else "decoded by ${d.audioDecoder ?: "?"}"
+                val how = when {
+                    it.reencoded -> "encoded from audio decoded by ${d.audioDecoder ?: "?"}"
+                    it.passthrough -> "passthrough"
+                    else -> "decoded by ${d.audioDecoder ?: "?"}"
+                }
                 "${MediaDescriptions.encoding(it.encoding)} $how, ${it.channels} ch ${it.sampleRate / 1000} kHz"
             } ?: "–"
             ),
