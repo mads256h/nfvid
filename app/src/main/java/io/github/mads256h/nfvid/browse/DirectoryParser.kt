@@ -25,14 +25,18 @@ object DirectoryParser {
             val url = directoryUrl.resolve(link.attr("href")) ?: continue
             if (url.scheme != directoryUrl.scheme || url.host != directoryUrl.host ||
                 url.port != directoryUrl.port || url.query != null || url.fragment != null
-            ) continue
+            ) {
+                continue
+            }
             val segments = url.encodedPathSegments
             val isFolder = when {
                 // directory/name
                 segments.size == baseSegments.size && segments.last().isNotEmpty() -> false
+
                 // directory/name/
                 segments.size == baseSegments.size + 1 && segments.last().isEmpty() &&
                     segments[segments.size - 2].isNotEmpty() -> true
+
                 else -> continue
             }
             if (segments.subList(0, parentSegments.size) != parentSegments) continue

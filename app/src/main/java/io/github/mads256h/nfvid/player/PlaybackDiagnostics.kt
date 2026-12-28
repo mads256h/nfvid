@@ -136,6 +136,7 @@ class PlaybackDiagnostics(
     private val createdAt = SystemClock.elapsedRealtime()
     private var nextIssueId = 0L
     private var hasBeenReady = false
+
     // Set while playback restarts after a seek or a tunneling change, which
     // empty the buffer on purpose: not a stall, and the network gets time to
     // refill it.
@@ -352,9 +353,12 @@ class PlaybackDiagnostics(
                 stallStartedAt = now
                 Log.w(TAG, "Stalled at ${eventTime.currentPlaybackPositionMs} ms with ${player.totalBufferedDuration} ms buffered")
             }
+
             Player.STATE_READY -> {
                 hasBeenReady = true
-                seekStartedAt?.let { Log.i(TAG, "$restartReason: resumed at ${eventTime.currentPlaybackPositionMs} ms after ${now - it} ms") }
+                seekStartedAt?.let {
+                    Log.i(TAG, "$restartReason: resumed at ${eventTime.currentPlaybackPositionMs} ms after ${now - it} ms")
+                }
                 seekStartedAt = null
                 stallStartedAt?.let {
                     report(
@@ -366,6 +370,7 @@ class PlaybackDiagnostics(
                 }
                 stallStartedAt = null
             }
+
             Player.STATE_ENDED -> Log.i(TAG, "Playback ended")
         }
     }
@@ -409,8 +414,11 @@ class PlaybackDiagnostics(
                 detail = when (support) {
                     C.FORMAT_UNSUPPORTED_SUBTYPE, C.FORMAT_UNSUPPORTED_TYPE ->
                         "No hardware or software decoder for it"
+
                     C.FORMAT_EXCEEDS_CAPABILITIES -> "It exceeds what the decoder can handle (${Format.toLogString(format)})"
+
                     C.FORMAT_UNSUPPORTED_DRM -> "It is DRM protected"
+
                     else -> Format.toLogString(format)
                 },
             )
@@ -484,7 +492,13 @@ class PlaybackDiagnostics(
         if (!changed) return // re-created after every seek
         Log.i(
             TAG,
-            "Audio output: ${if (output.reencoded) "re-encoded" else if (output.passthrough) "passthrough" else "decoded"} " +
+            "Audio output: ${if (output.reencoded) {
+                "re-encoded"
+            } else if (output.passthrough) {
+                "passthrough"
+            } else {
+                "decoded"
+            }} " +
                 "${MediaDescriptions.encoding(output.encoding)}, ${output.sampleRate} Hz, ${output.channels} ch",
         )
         val input = audioFormat
@@ -587,6 +601,7 @@ class PlaybackDiagnostics(
         private const val COMFORTABLE_BUFFER_MS = 30_000L
         private const val SETTLE_MS = 30_000L
         private const val DROP_WINDOW_MS = 10_000L
+
         /** A stats line every 10 ticks (seconds) of playback, for measuring over adb. */
         private const val STATS_LOG_TICKS = 10
         private const val TUNNELED_FREEZE_TICKS = 3 // s, one tick per second

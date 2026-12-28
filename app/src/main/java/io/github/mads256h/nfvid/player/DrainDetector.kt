@@ -13,11 +13,7 @@ package io.github.mads256h.nfvid.player
  * compares the lowest buffer level of its first [edgeMs] with the highest of
  * its last [edgeMs].
  */
-class DrainDetector(
-    private val windowMs: Long = 30_000,
-    private val minDrainMs: Long = 5_000,
-    private val edgeMs: Long = 5_000,
-) {
+class DrainDetector(private val windowMs: Long = 30_000, private val minDrainMs: Long = 5_000, private val edgeMs: Long = 5_000) {
     private var startAt = -1L
     private var startLowMs = 0L
     private val times = LongArray(CAPACITY)

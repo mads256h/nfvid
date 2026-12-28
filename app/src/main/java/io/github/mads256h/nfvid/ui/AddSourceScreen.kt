@@ -47,11 +47,7 @@ private sealed interface AddStatus {
  * check fails the source can still be added, e.g. for a server that is off.
  */
 @Composable
-fun AddSourceScreen(
-    sources: SourceRepository,
-    directories: DirectoryRepository,
-    onDone: () -> Unit,
-) {
+fun AddSourceScreen(sources: SourceRepository, directories: DirectoryRepository, onDone: () -> Unit) {
     val text = rememberTextFieldState("http://")
     var status by remember { mutableStateOf<AddStatus>(AddStatus.Idle) }
     var fieldFocused by remember { mutableStateOf(false) }
@@ -131,11 +127,13 @@ fun AddSourceScreen(
         }
         when (val s = status) {
             AddStatus.Checking -> Text("Checking…", style = MaterialTheme.typography.bodyMedium)
+
             is AddStatus.Failed -> Text(
                 s.message,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.error,
             )
+
             AddStatus.Idle -> Unit
         }
     }

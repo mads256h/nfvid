@@ -21,9 +21,9 @@ import coil3.size.Precision
 import coil3.size.Scale
 import coil3.size.Size
 import coil3.transform.Transformation
+import okhttp3.HttpUrl
 import kotlin.math.max
 import kotlin.math.roundToInt
-import okhttp3.HttpUrl
 
 /**
  * A poster or still, cropped to fill this box. Coil alone scales the image

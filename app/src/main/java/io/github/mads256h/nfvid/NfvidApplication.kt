@@ -8,7 +8,9 @@ import coil3.disk.DiskCache
 import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import okio.Path.Companion.toOkioPath
 
-class NfvidApplication : Application(), SingletonImageLoader.Factory {
+class NfvidApplication :
+    Application(),
+    SingletonImageLoader.Factory {
     val container by lazy { AppContainer(this) }
 
     override fun onCreate() {
@@ -22,16 +24,15 @@ class NfvidApplication : Application(), SingletonImageLoader.Factory {
      * Downloaded images (posters, fanart, episode stills) stay on disk and are
      * not fetched again (the directory Coil uses by default, larger).
      */
-    override fun newImageLoader(context: PlatformContext): ImageLoader =
-        ImageLoader.Builder(context)
-            .components { add(OkHttpNetworkFetcherFactory(callFactory = { container.httpClient })) }
-            .diskCache {
-                DiskCache.Builder()
-                    .directory(context.cacheDir.resolve("coil3_disk_cache").toOkioPath())
-                    .maxSizeBytes(IMAGE_CACHE_BYTES)
-                    .build()
-            }
-            .build()
+    override fun newImageLoader(context: PlatformContext): ImageLoader = ImageLoader.Builder(context)
+        .components { add(OkHttpNetworkFetcherFactory(callFactory = { container.httpClient })) }
+        .diskCache {
+            DiskCache.Builder()
+                .directory(context.cacheDir.resolve("coil3_disk_cache").toOkioPath())
+                .maxSizeBytes(IMAGE_CACHE_BYTES)
+                .build()
+        }
+        .build()
 
     private companion object {
         const val IMAGE_CACHE_BYTES = 512L * 1024 * 1024

@@ -1,9 +1,5 @@
 package io.github.mads256h.nfvid.arr
 
-import kotlin.time.Duration.Companion.days
-import kotlin.time.Duration.Companion.hours
-import kotlin.time.Duration.Companion.minutes
-import kotlin.time.Duration.Companion.seconds
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonArray
 import org.junit.Assert.assertEquals
@@ -11,6 +7,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.time.Duration.Companion.days
+import kotlin.time.Duration.Companion.hours
+import kotlin.time.Duration.Companion.minutes
+import kotlin.time.Duration.Companion.seconds
 
 /** Parsing responses from Sonarr 5 / Radarr 7 (trimmed copies of real ones) and grouping the queue. */
 class ArrTest {
@@ -79,7 +79,10 @@ class ArrTest {
         assertEquals("Seasons 1–2 · 2 episodes", Download.episodes(listOf(QueueEpisode(2, 1), QueueEpisode(1, 3))))
         assertEquals(
             listOf("Download failed", "a.mkv: Not a sample"),
-            Download.messageLines(listOf("Download failed"), listOf(StatusMessage("a.mkv", listOf("Not a sample")), StatusMessage("b.mkv"))),
+            Download.messageLines(
+                listOf("Download failed"),
+                listOf(StatusMessage("a.mkv", listOf("Not a sample")), StatusMessage("b.mkv")),
+            ),
         )
     }
 }

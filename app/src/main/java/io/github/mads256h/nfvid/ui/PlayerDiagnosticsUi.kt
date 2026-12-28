@@ -88,12 +88,7 @@ fun IssueToast(diagnostics: PlaybackDiagnostics, modifier: Modifier = Modifier) 
 
 /** Everything known about the current playback, plus recent issues. Updates twice a second. */
 @Composable
-fun StatsPanel(
-    diagnostics: PlaybackDiagnostics,
-    brightness: DolbyVisionBrightness,
-    display: Display?,
-    modifier: Modifier = Modifier,
-) {
+fun StatsPanel(diagnostics: PlaybackDiagnostics, brightness: DolbyVisionBrightness, display: Display?, modifier: Modifier = Modifier) {
     var sample by remember { mutableStateOf(diagnostics.sample()) }
     var now by remember { mutableStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(diagnostics) {

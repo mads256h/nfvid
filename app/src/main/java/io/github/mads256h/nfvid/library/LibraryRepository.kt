@@ -9,7 +9,6 @@ import io.github.mads256h.nfvid.browse.DirectoryEntry
 import io.github.mads256h.nfvid.browse.DirectoryListing
 import io.github.mads256h.nfvid.browse.DirectoryRepository
 import io.github.mads256h.nfvid.browse.isWithin
-import java.io.IOException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -25,6 +24,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import okhttp3.HttpUrl
+import java.io.IOException
 
 /** A library folder with its contents and the metadata found for it. */
 data class LibraryItem(
@@ -280,8 +280,11 @@ class LibraryRepository(
         if (metadata == null) {
             Log.w(TAG, "No metadata for ${folder.displayTitle} (${folder.url}) in $ms ms$how")
         } else {
-            Log.i(TAG, "Metadata for ${folder.displayTitle} in $ms ms$how: ${metadata.kind}, " +
-                "poster ${if (metadata.poster != null) "yes" else "no"}, fanart ${if (metadata.fanart != null) "yes" else "no"}")
+            Log.i(
+                TAG,
+                "Metadata for ${folder.displayTitle} in $ms ms$how: ${metadata.kind}, " +
+                    "poster ${if (metadata.poster != null) "yes" else "no"}, fanart ${if (metadata.fanart != null) "yes" else "no"}",
+            )
         }
         if (cachedListing == null) fresh += folder.url
         return LibraryItem(folder, listing, metadata).also(::store)

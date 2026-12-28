@@ -133,11 +133,8 @@ class DolbyVisionBrightness {
      * @param convertedPeak for HDR10 as Dolby Vision: the mastering display's peak in PQ.
      * @param profile7 Dolby Vision profile 7 played as 8.1 (see [DolbyVisionProfile7]).
      */
-    private inner class Adapter(
-        private val codec: MediaCodecAdapter,
-        private val convertedPeak: Double?,
-        private val profile7: Boolean,
-    ) : ForwardingMediaCodecAdapter(codec) {
+    private inner class Adapter(private val codec: MediaCodecAdapter, private val convertedPeak: Double?, private val profile7: Boolean) :
+        ForwardingMediaCodecAdapter(codec) {
         // Made metadata is the same for every frame of a level.
         private var madeRpu: ByteArray? = null
         private var madeLevel = -1

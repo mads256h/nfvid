@@ -74,7 +74,7 @@ fun createPlayer(
         .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
         .build()
     return ExoPlayer.Builder(context, renderers, mediaSources)
-        .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ true)
+        .setAudioAttributes(audioAttributes, true) // and handle audio focus
         .setSeekBackIncrementMs(10_000)
         .setSeekForwardIncrementMs(30_000)
         .build()

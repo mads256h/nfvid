@@ -64,13 +64,13 @@ import io.github.mads256h.nfvid.library.LibraryItem
 import io.github.mads256h.nfvid.library.LibraryRepository
 import io.github.mads256h.nfvid.library.Season
 import io.github.mads256h.nfvid.library.WatchProgress
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import okhttp3.HttpUrl
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.DateTimeParseException
 import java.time.format.FormatStyle
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import okhttp3.HttpUrl
 
 /**
  * A library folder (movies or series named with id tags) as a poster grid.
@@ -112,7 +112,9 @@ fun LibraryGrid(
         derivedStateOf {
             when {
                 !groupCollections -> LibraryEntry.singles(folders)
+
                 folders.any { repository.cached(it) == null } -> null
+
                 else -> LibraryEntry.grouped(
                     folders,
                     collectionOf = { repository.cached(it)?.metadata?.collection },
@@ -211,6 +213,7 @@ fun LibraryGrid(
                             onLongClick = { menu = entry },
                             modifier = modifier,
                         )
+
                         is LibraryEntry.Group -> CollectionCard(
                             entry,
                             repository,
@@ -466,11 +469,10 @@ private fun PosterCard(
 }
 
 /** Watched movies of a collection (their items are loaded: grouping needs them). */
-private fun collectionProgress(group: LibraryEntry.Group, repository: LibraryRepository, states: Map<String, WatchState>) =
-    WatchProgress(
-        group.folders.count { WatchProgress.movie(repository.cached(it)?.listing?.videos.orEmpty(), states)?.watched == true },
-        group.folders.size,
-    )
+private fun collectionProgress(group: LibraryEntry.Group, repository: LibraryRepository, states: Map<String, WatchState>) = WatchProgress(
+    group.folders.count { WatchProgress.movie(repository.cached(it)?.listing?.videos.orEmpty(), states)?.watched == true },
+    group.folders.size,
+)
 
 /** The long-press menu of a grid card: mark a movie, a whole series or a collection. */
 @Composable
@@ -497,6 +499,7 @@ private fun EntryMenu(
                 onInfo = { onOpenInfo(InfoTarget.Collection(entry)) },
             )
         }
+
         is LibraryEntry.Single -> {
             val item = repository.cached(entry.folder)
             if (item?.isSeries == true) {

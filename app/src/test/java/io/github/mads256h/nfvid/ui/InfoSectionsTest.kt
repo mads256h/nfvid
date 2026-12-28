@@ -8,12 +8,12 @@ import io.github.mads256h.nfvid.library.Metadata
 import io.github.mads256h.nfvid.library.Rating
 import io.github.mads256h.nfvid.library.StreamDetails
 import io.github.mads256h.nfvid.library.VideoStream
-import java.util.Locale
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
+import java.util.Locale
 
 class InfoSectionsTest {
     @Before

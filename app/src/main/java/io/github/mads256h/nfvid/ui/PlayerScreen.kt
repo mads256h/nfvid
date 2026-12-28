@@ -261,6 +261,7 @@ fun PlayerScreen(
                         statsVisible = !statsVisible
                         return@onKeyEvent true
                     }
+
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> if (statsVisible) {
                         val enabled = prefs?.tunneling ?: return@onKeyEvent true
                         scope.launch { settings.setTunneling(!enabled) }
@@ -271,14 +272,20 @@ fun PlayerScreen(
                 when (event.key) {
                     Key.DirectionCenter, Key.Enter, Key.NumPadEnter, Key.MediaPlayPause, Key.Spacebar ->
                         Util.handlePlayPauseButtonAction(player)
+
                     Key.MediaPlay -> player.play()
+
                     Key.MediaPause -> player.pause()
+
                     Key.DirectionLeft, Key.MediaRewind -> player.seekBack()
+
                     Key.DirectionRight, Key.MediaFastForward -> player.seekForward()
+
                     Key.DirectionUp -> {
                         tracksVisible = true
                         return@onKeyEvent true
                     }
+
                     else -> return@onKeyEvent false
                 }
                 showControls()

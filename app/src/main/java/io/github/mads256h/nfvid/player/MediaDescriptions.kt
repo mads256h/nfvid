@@ -135,6 +135,7 @@ object MediaDescriptions {
         when (trackType) {
             C.TRACK_TYPE_AUDIO -> parts += codecName(format.sampleMimeType) +
                 (channelLayout(format.channelCount)?.let { " $it" } ?: "")
+
             // Subtitles are converted while extracting; codecs keeps the original format.
             C.TRACK_TYPE_TEXT -> parts += codecName(
                 if (format.sampleMimeType == MimeTypes.APPLICATION_MEDIA3_CUES) format.codecs else format.sampleMimeType,

@@ -40,8 +40,7 @@ import okhttp3.HttpUrl
 
 /** The watch history as state: recomposes readers when anything changes. */
 @Composable
-internal fun rememberWatchStates(history: WatchHistory): Map<String, WatchState> =
-    history.states.collectAsState().value
+internal fun rememberWatchStates(history: WatchHistory): Map<String, WatchState> = history.states.collectAsState().value
 
 /**
  * Drawn over a poster or still: an eye in the corner when [watched], and a

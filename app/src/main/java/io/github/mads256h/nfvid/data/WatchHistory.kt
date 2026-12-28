@@ -24,12 +24,7 @@ import okhttp3.HttpUrl
  * @property watched Played to the end (or marked as watched).
  * @property updated When this changed (epoch ms), to find the latest.
  */
-data class WatchState(
-    val positionMs: Long = 0,
-    val durationMs: Long = 0,
-    val watched: Boolean = false,
-    val updated: Long = 0,
-) {
+data class WatchState(val positionMs: Long = 0, val durationMs: Long = 0, val watched: Boolean = false, val updated: Long = 0) {
     /** How far in the resume position is (0..1); null with nothing to resume. */
     val resumeFraction: Float?
         get() = if (positionMs > 0 && durationMs > 0) (positionMs.toFloat() / durationMs).coerceIn(0f, 1f) else null

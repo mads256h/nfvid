@@ -33,9 +33,9 @@ import androidx.tv.material3.Text
 import io.github.mads256h.nfvid.arr.ArrKind
 import io.github.mads256h.nfvid.arr.ArrRepository
 import io.github.mads256h.nfvid.arr.Download
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 import kotlin.time.Duration
-import kotlinx.coroutines.delay
 
 /**
  * The home screen's Downloads tab: the Sonarr and Radarr download queues,
@@ -65,8 +65,10 @@ fun ColumnScope.DownloadsTab(arr: ArrRepository, focus: ListFocus, takeFocus: Bo
     }
     when {
         current == null -> Text("Loading…", style = MaterialTheme.typography.titleMedium)
+
         current.downloads.isEmpty() && current.errors.isEmpty() ->
             Text("Nothing is downloading", style = MaterialTheme.typography.titleMedium)
+
         else -> LazyColumn(state = rememberLazyListState(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(current.downloads, key = { it.key }) { download ->
                 DownloadItem(download, with(focus) { Modifier.trackFocus(download.key, keys) })

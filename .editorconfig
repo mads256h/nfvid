@@ -1,0 +1,8 @@
+root = true
+
+# ktlint: Kotlin's coding conventions, as the code is written.
+[*.{kt,kts}]
+ktlint_code_style = intellij_idea
+max_line_length = 140
+# Composable functions are named like classes.
+ktlint_function_naming_ignore_when_annotated_with = Composable

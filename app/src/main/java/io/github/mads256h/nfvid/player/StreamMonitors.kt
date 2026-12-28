@@ -89,12 +89,7 @@ class FrameRateMonitor : VideoFrameMetadataListener {
     var frameRate = 0f
         private set
 
-    override fun onVideoFrameAboutToBeRendered(
-        presentationTimeUs: Long,
-        releaseTimeNs: Long,
-        format: Format,
-        mediaFormat: MediaFormat?,
-    ) {
+    override fun onVideoFrameAboutToBeRendered(presentationTimeUs: Long, releaseTimeNs: Long, format: Format, mediaFormat: MediaFormat?) {
         val delta = presentationTimeUs - lastPresentationUs
         val continuous = lastPresentationUs != C.TIME_UNSET && delta in 1..MAX_FRAME_DURATION_US
         lastPresentationUs = presentationTimeUs

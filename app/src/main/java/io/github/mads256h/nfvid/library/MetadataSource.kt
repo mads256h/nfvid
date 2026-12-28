@@ -2,13 +2,13 @@ package io.github.mads256h.nfvid.library
 
 import io.github.mads256h.nfvid.browse.DirectoryEntry
 import io.github.mads256h.nfvid.browse.DirectoryListing
-import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.coroutines.executeAsync
+import java.io.IOException
 
 /**
  * Supplies metadata for library folders. [LibraryRepository] asks its sources
@@ -47,11 +47,7 @@ class NfoMetadataSource(private val client: OkHttpClient) : MetadataSource {
     }
 
     /** "<video name>.nfo" and "<video name>-thumb.jpg" next to the video. */
-    override suspend fun lookupEpisode(
-        series: LibraryFolder,
-        video: DirectoryEntry,
-        listing: DirectoryListing,
-    ): Metadata? {
+    override suspend fun lookupEpisode(series: LibraryFolder, video: DirectoryEntry, listing: DirectoryListing): Metadata? {
         val base = video.name.substringBeforeLast('.')
         val thumb = Artwork.find(listing, emptyList(), base, listOf("thumb"))
         val nfo = listing.otherFiles.firstOrNull { it.name.equals("$base.nfo", ignoreCase = true) }

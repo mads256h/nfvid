@@ -11,18 +11,14 @@ import io.github.mads256h.nfvid.library.Rating
 import io.github.mads256h.nfvid.library.StreamDetails
 import io.github.mads256h.nfvid.library.VideoStream
 import io.github.mads256h.nfvid.library.WatchProgress
+import okhttp3.HttpUrl
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
 import java.util.Locale
-import okhttp3.HttpUrl
 
 /** One block of the info page: a title, label / value rows and free text. */
-internal data class InfoSection(
-    val title: String,
-    val rows: List<Pair<String, String>> = emptyList(),
-    val text: String? = null,
-)
+internal data class InfoSection(val title: String, val rows: List<Pair<String, String>> = emptyList(), val text: String? = null)
 
 /** The section, or null with nothing in it; rows without a value are left out. */
 internal fun infoSection(title: String, vararg rows: Pair<String, String?>, text: String? = null): InfoSection? =
@@ -68,7 +64,11 @@ internal fun metadataSections(m: Metadata?, title: String?): List<InfoSection> {
                 listOf("Rating" to m.rating?.let { "%.1f / 10".format(Locale.getDefault(), it) })
             },
         ),
-        infoSection("Credits", "Directed by" to m.directors.joinToString().ifEmpty { null }, "Written by" to m.writers.joinToString().ifEmpty { null }),
+        infoSection(
+            "Credits",
+            "Directed by" to m.directors.joinToString().ifEmpty { null },
+            "Written by" to m.writers.joinToString().ifEmpty { null },
+        ),
         // Kept even without roles (the name alone is worth showing).
         m.cast.takeIf { it.isNotEmpty() }?.let { cast -> InfoSection("Cast", cast.map { it.name to it.role.orEmpty() }) },
         infoSection("IDs", m.ids.map { (provider, id) -> idProvider(provider) to id }),

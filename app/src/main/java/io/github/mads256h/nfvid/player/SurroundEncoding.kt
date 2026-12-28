@@ -71,10 +71,7 @@ class SurroundEncoding {
  * unchanged. Runs on the playback thread.
  */
 @OptIn(UnstableApi::class)
-class SurroundEncodingAudioSink(
-    sink: AudioSink,
-    private val control: SurroundEncoding,
-) : ForwardingAudioSink(sink) {
+class SurroundEncodingAudioSink(sink: AudioSink, private val control: SurroundEncoding) : ForwardingAudioSink(sink) {
     private var encoder: FfmpegAc3Encoder? = null
     private var startUs = C.TIME_UNSET
     private var encodedFrames = 0L
@@ -200,7 +197,11 @@ class SurroundEncodingAudioSink(
             pending.addLast(frame)
             pendingTimesUs.addLast(
                 SurroundEncoding.framePresentationTimeUs(
-                    startUs, encodedFrames++, encoder.frameSize, encoder.delay, encoder.outputSampleRate,
+                    startUs,
+                    encodedFrames++,
+                    encoder.frameSize,
+                    encoder.delay,
+                    encoder.outputSampleRate,
                 ),
             )
         }
