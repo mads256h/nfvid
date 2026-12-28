@@ -10,8 +10,6 @@ import android.util.Log
 import io.github.mads256h.nfvid.browse.DirectoryListing
 import io.github.mads256h.nfvid.browse.DirectoryRepository
 import io.github.mads256h.nfvid.browse.HttpUrlSerializer
-import java.io.File
-import java.io.IOException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
@@ -30,6 +28,8 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.decodeFromStream
 import kotlinx.serialization.json.encodeToStream
 import okhttp3.HttpUrl
+import java.io.File
+import java.io.IOException
 
 /**
  * Keeps the directory listings, library items and season details in [file]

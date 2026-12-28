@@ -27,6 +27,5 @@ object Languages {
     }
 
     /** Shown first when picking: the device language and English. */
-    fun suggested(): List<Language> =
-        listOf(Locale.getDefault().language, "en").distinct().map { Language(it, name(it)) }
+    fun suggested(): List<Language> = listOf(Locale.getDefault().language, "en").distinct().map { Language(it, name(it)) }
 }

@@ -35,8 +35,7 @@ internal object DolbyVisionRpu {
      * An RPU (with its NAL header) for HDR10 video graded up to [peak], in PQ,
      * with [curve] applied.
      */
-    fun make(peak: Double, curve: BrightnessCurve): ByteArray =
-        checkNotNull(change(PROFILE_8_RPU.hexToByteArray(), curve, peak)).nal
+    fun make(peak: Double, curve: BrightnessCurve): ByteArray = checkNotNull(change(PROFILE_8_RPU.hexToByteArray(), curve, peak)).nal
 
     /**
      * Converts a profile 7 RPU (base layer plus enhancement layer) to profile
@@ -149,7 +148,8 @@ internal object DolbyVisionRpu {
                 bits.skip(enhancementDepth) // nlq_offset
                 bits.ue() // vdr_in_max_int
                 bits.skip(fraction)
-                repeat(2) { // slope, threshold
+                repeat(2) {
+                    // slope, threshold
                     bits.ue()
                     bits.skip(fraction)
                 }
@@ -260,13 +260,7 @@ internal object DolbyVisionRpu {
     /** Where the luma curve's two parts are, in bits, and the curve itself. */
     private class Mapping(val pivotsAt: Int, val pivotsEnd: Int, val curveAt: Int, val curveEnd: Int, val luma: PiecewiseCurve)
 
-    private fun readMapping(
-        bits: BitReader,
-        baseDepth: Int,
-        enhancementDepth: Int,
-        residual: Boolean,
-        fraction: Int,
-    ): Mapping {
+    private fun readMapping(bits: BitReader, baseDepth: Int, enhancementDepth: Int, residual: Boolean, fraction: Int): Mapping {
         repeat(3) { bits.ue() } // rpu id, color space, chroma format
         val pivotsAt = bits.position
         var pivotsEnd = 0
@@ -290,7 +284,7 @@ internal object DolbyVisionRpu {
             repeat(values.size - 1) {
                 if (bits.ue() == 0) { // polynomial
                     val order = bits.ue() + 1
-                    if (order > 2 || order == 1 && bits.flag()) unsupported("linear interpolation")
+                    if (order > 2 || (order == 1 && bits.flag())) unsupported("linear interpolation")
                     val coefficients = DoubleArray(order + 1) { bits.coefficient(fraction) }
                     if (component == 0) luma += coefficients
                 } else { // MMR
@@ -306,7 +300,8 @@ internal object DolbyVisionRpu {
                 bits.skip(enhancementDepth) // nlq_offset
                 bits.ue() // vdr_in_max_int
                 bits.skip(fraction)
-                repeat(2) { // slope, threshold
+                repeat(2) {
+                    // slope, threshold
                     bits.ue()
                     bits.skip(fraction)
                 }

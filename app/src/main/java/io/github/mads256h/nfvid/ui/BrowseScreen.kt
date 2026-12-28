@@ -36,11 +36,7 @@ import okhttp3.HttpUrl
 
 private sealed interface BrowseState {
     data object Loading : BrowseState
-    data class Loaded(
-        val listing: DirectoryListing,
-        val refreshing: Boolean = false,
-        val refreshError: String? = null,
-    ) : BrowseState
+    data class Loaded(val listing: DirectoryListing, val refreshing: Boolean = false, val refreshError: String? = null) : BrowseState
     data class Failed(val message: String) : BrowseState
 }
 
@@ -105,12 +101,14 @@ fun BrowseScreen(
         )
         when (val s = state) {
             BrowseState.Loading -> Text("Loading…")
+
             is BrowseState.Failed -> {
                 Text("Could not list this folder: ${s.message}", color = MaterialTheme.colorScheme.error)
                 val retryFocus = remember { FocusRequester() }
                 Button(onClick = { reloads++ }, modifier = Modifier.focusRequester(retryFocus)) { Text("Retry") }
                 InitialFocus(retryFocus)
             }
+
             is BrowseState.Loaded -> {
                 s.refreshError?.let {
                     Text("Could not refresh, showing cached contents: $it", color = MaterialTheme.colorScheme.error)
@@ -156,13 +154,7 @@ private fun Listing(
 }
 
 @Composable
-private fun EntryItem(
-    entry: DirectoryEntry,
-    icon: Int,
-    focus: ListFocus,
-    keys: List<String>,
-    onClick: () -> Unit,
-) {
+private fun EntryItem(entry: DirectoryEntry, icon: Int, focus: ListFocus, keys: List<String>, onClick: () -> Unit) {
     ListItem(
         selected = false,
         onClick = onClick,

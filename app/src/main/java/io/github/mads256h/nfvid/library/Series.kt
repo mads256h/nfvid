@@ -50,10 +50,7 @@ data class Season(
 
 /** An episode video with its metadata (nfo) and thumbnail, if any. */
 @Serializable
-data class Episode(
-    val video: DirectoryEntry,
-    val metadata: Metadata?,
-) {
+data class Episode(val video: DirectoryEntry, val metadata: Metadata?) {
     @Transient
     private val fromName = EPISODE_NAME.find(video.name)
 

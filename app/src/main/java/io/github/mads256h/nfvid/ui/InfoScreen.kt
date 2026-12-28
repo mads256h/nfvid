@@ -73,12 +73,7 @@ sealed interface InfoTarget {
  * and sizes, and what has been watched. Up / Down scroll, Back closes.
  */
 @Composable
-fun InfoScreen(
-    target: InfoTarget,
-    repository: LibraryRepository,
-    directories: DirectoryRepository,
-    history: WatchHistory,
-) {
+fun InfoScreen(target: InfoTarget, repository: LibraryRepository, directories: DirectoryRepository, history: WatchHistory) {
     val states = rememberWatchStates(history)
     when (target) {
         is InfoTarget.Movie -> MovieInfo(target.folder, repository, directories, states)

@@ -92,8 +92,7 @@ class DolbyVisionProfile7 {
         override fun durationUs(durationUs: Long) = track.durationUs(durationUs)
 
         // Delegation alone would call the interface's defaults, not these.
-        override fun sampleData(input: DataReader, length: Int, allowEndOfInput: Boolean) =
-            track.sampleData(input, length, allowEndOfInput)
+        override fun sampleData(input: DataReader, length: Int, allowEndOfInput: Boolean) = track.sampleData(input, length, allowEndOfInput)
 
         override fun sampleData(data: ParsableByteArray, length: Int) = track.sampleData(data, length)
     }

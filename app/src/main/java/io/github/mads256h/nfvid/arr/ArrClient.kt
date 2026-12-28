@@ -2,7 +2,6 @@ package io.github.mads256h.nfvid.arr
 
 import android.os.SystemClock
 import android.util.Log
-import java.io.IOException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -20,6 +19,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.coroutines.executeAsync
+import java.io.IOException
 
 enum class ArrKind(val label: String) { Sonarr("Sonarr"), Radarr("Radarr") }
 
@@ -68,13 +68,12 @@ class ArrClient(private val http: OkHttpClient, val kind: ArrKind, val url: Http
         return get("queue", QueuePage.serializer(), include + ("pageSize" to QUEUE_PAGE_SIZE.toString())).records
     }
 
-    private suspend fun <T> get(path: String, strategy: DeserializationStrategy<T>, query: Map<String, String> = emptyMap()): T =
-        try {
-            ArrJson.decodeFromString(strategy, request(path, query))
-        } catch (e: SerializationException) {
-            Log.w(TAG, "${kind.label} $path: unexpected response", e)
-            throw ArrException("${kind.label} sent an unexpected response", e)
-        }
+    private suspend fun <T> get(path: String, strategy: DeserializationStrategy<T>, query: Map<String, String> = emptyMap()): T = try {
+        ArrJson.decodeFromString(strategy, request(path, query))
+    } catch (e: SerializationException) {
+        Log.w(TAG, "${kind.label} $path: unexpected response", e)
+        throw ArrException("${kind.label} sent an unexpected response", e)
+    }
 
     /** Sends an API request (POST with [body]) and returns the response; retries once with a fresh key on 401. */
     private suspend fun request(path: String, query: Map<String, String> = emptyMap(), body: JsonElement? = null): String {

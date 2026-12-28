@@ -12,12 +12,12 @@ import io.github.mads256h.nfvid.library.LibraryRepository
 import io.github.mads256h.nfvid.library.LibraryStore
 import io.github.mads256h.nfvid.library.NfoMetadataSource
 import io.github.mads256h.nfvid.library.SyncStatus
-import java.io.File
-import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import okhttp3.OkHttpClient
+import java.io.File
+import java.util.concurrent.TimeUnit
 
 private val Context.settings by preferencesDataStore(name = "settings")
 private val Context.watchHistory by preferencesDataStore(name = "watch_history")

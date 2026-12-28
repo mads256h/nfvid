@@ -40,7 +40,11 @@ import io.github.mads256h.nfvid.library.SyncStatus
 import okhttp3.HttpUrl
 
 enum class HomeTab(val label: String) {
-    Movies("Movies"), Series("Series"), Search("Search"), Downloads("Downloads"), Files("Files"),
+    Movies("Movies"),
+    Series("Series"),
+    Search("Search"),
+    Downloads("Downloads"),
+    Files("Files"),
 }
 
 /**
@@ -198,10 +202,13 @@ private fun HomeTabContent(
         when {
             tab == HomeTab.Search ->
                 SearchTab(arr, content, searchFocus, !tabsFocused, onOpenMovie, onOpenSeries, onSettings)
+
             tab == HomeTab.Downloads -> DownloadsTab(arr, downloadsFocus, !tabsFocused, onSettings)
+
             tab == HomeTab.Files -> if (list != null) {
                 SourcesList(sources, list, filesFocus, onOpenSource, onAddSource, onSettings)
             }
+
             // The first update, with nothing cached (while the cache is read, nothing shows).
             content == null -> if (sync?.running == true) {
                 Text(
@@ -209,6 +216,7 @@ private fun HomeTabContent(
                     style = MaterialTheme.typography.titleMedium,
                 )
             }
+
             else -> {
                 Text(
                     if (tab == HomeTab.Movies) "No movies found" else "No series found",

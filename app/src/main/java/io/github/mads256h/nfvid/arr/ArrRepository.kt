@@ -29,11 +29,7 @@ data class ArrServers(val sonarr: HttpUrl? = null, val radarr: HttpUrl? = null) 
 }
 
 /** Results of a search of both servers; a server that failed has an error instead. */
-data class SearchResults(
-    val movies: List<SearchResult>,
-    val series: List<SearchResult>,
-    val errors: List<String>,
-)
+data class SearchResults(val movies: List<SearchResult>, val series: List<SearchResult>, val errors: List<String>)
 
 /** The last search, kept so returning to the Search tab shows it again. */
 data class LastSearch(val term: String, val results: SearchResults)
@@ -94,8 +90,11 @@ class ArrRepository(private val http: OkHttpClient, private val store: DataStore
         }.map { it.await() }
         val errors = results.mapNotNull { it.second.exceptionOrNull()?.message }
         fun of(kind: ArrKind) = results.firstOrNull { it.first == kind }?.second?.getOrNull().orEmpty()
-        Log.i(TAG, "Search \"$term\": ${of(ArrKind.Radarr).size} movies, ${of(ArrKind.Sonarr).size} series" +
-            if (errors.isNotEmpty()) ", errors: $errors" else "")
+        Log.i(
+            TAG,
+            "Search \"$term\": ${of(ArrKind.Radarr).size} movies, ${of(ArrKind.Sonarr).size} series" +
+                if (errors.isNotEmpty()) ", errors: $errors" else "",
+        )
         SearchResults(of(ArrKind.Radarr), of(ArrKind.Sonarr), errors).also { searchState.value = LastSearch(term, it) }
     }
 
@@ -149,35 +148,43 @@ class ArrRepository(private val http: OkHttpClient, private val store: DataStore
         for (download in downloads.filter { it.problem }) {
             val key = download.key + download.status + download.messages
             if (synchronized(loggedProblems) { loggedProblems.add(key) }) {
-                Log.w(TAG, "Download problem: ${download.title} (${download.release}): ${download.status}: " +
-                    download.messages.joinToString("; "))
+                Log.w(
+                    TAG,
+                    "Download problem: ${download.title} (${download.release}): ${download.status}: " +
+                        download.messages.joinToString("; "),
+                )
             }
         }
         DownloadQueue(downloads, results.mapNotNull { it.exceptionOrNull()?.message }).also { queueState.value = it }
     }
 
     /** What is set on the lookup JSON to add it; Sonarr monitors every season itself with monitor = "all". */
-    private fun addOptions(kind: ArrKind, profileId: Int, rootPath: String): JsonObject =
-        buildJsonObject {
-            put("qualityProfileId", profileId)
-            put("rootFolderPath", rootPath)
-            put("monitored", true)
-            if (kind == ArrKind.Radarr) {
-                put("minimumAvailability", "released")
-                put("addOptions", buildJsonObject {
+    private fun addOptions(kind: ArrKind, profileId: Int, rootPath: String): JsonObject = buildJsonObject {
+        put("qualityProfileId", profileId)
+        put("rootFolderPath", rootPath)
+        put("monitored", true)
+        if (kind == ArrKind.Radarr) {
+            put("minimumAvailability", "released")
+            put(
+                "addOptions",
+                buildJsonObject {
                     put("monitor", "movieOnly")
                     put("searchForMovie", true)
-                })
-            } else {
-                put("seasonFolder", true)
-                put("monitorNewItems", "all")
-                put("addOptions", buildJsonObject {
+                },
+            )
+        } else {
+            put("seasonFolder", true)
+            put("monitorNewItems", "all")
+            put(
+                "addOptions",
+                buildJsonObject {
                     put("monitor", "all")
                     put("searchForMissingEpisodes", true)
                     put("searchForCutoffUnmetEpisodes", false)
-                })
-            }
+                },
+            )
         }
+    }
 
     companion object {
         /** The quality profile every movie and series is added with (set up as the best quality on the server). */

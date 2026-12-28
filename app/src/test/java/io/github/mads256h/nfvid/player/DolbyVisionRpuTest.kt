@@ -50,7 +50,10 @@ class DolbyVisionRpuTest {
     /** The RPUs of a file from `dovi_tool extract-rpu`: each after a 4-byte start code, without its NAL header. */
     private fun frames(name: String): List<ByteArray> {
         val data = rpu(name)
-        val starts = (0..data.size - 4).filter { data[it] == 0.toByte() && data[it + 1] == 0.toByte() && data[it + 2] == 0.toByte() && data[it + 3] == 1.toByte() }
+        val starts =
+            (0..data.size - 4).filter {
+                data[it] == 0.toByte() && data[it + 1] == 0.toByte() && data[it + 2] == 0.toByte() && data[it + 3] == 1.toByte()
+            }
         return starts.mapIndexed { i, start -> byteArrayOf(0x7C, 1) + data.copyOfRange(start + 4, starts.getOrElse(i + 1) { data.size }) }
     }
 

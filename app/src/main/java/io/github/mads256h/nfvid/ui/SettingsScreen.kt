@@ -2,8 +2,8 @@ package io.github.mads256h.nfvid.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -61,7 +61,10 @@ fun SettingsScreen(
                     onClick = { onOpenLanguages(LanguageKind.Audio) },
                     headlineContent = { Text(LanguageKind.Audio.title()) },
                     supportingContent = {
-                        Text(current.audioLanguages.ifEmpty { null }?.joinToString(", ", transform = Languages::name) ?: "The file's default track")
+                        Text(
+                            current.audioLanguages.ifEmpty { null }?.joinToString(", ", transform = Languages::name)
+                                ?: "The file's default track",
+                        )
                     },
                     modifier = with(focus) { Modifier.trackFocus("audio", keys) },
                 )
@@ -129,8 +132,10 @@ fun SettingsScreen(
                     onClick = { onOpenServer(kind) },
                     headlineContent = { Text(kind.label) },
                     supportingContent = {
-                        Text(servers[kind]?.toString() ?: "Not set up: needed to search for and download " +
-                            if (kind == ArrKind.Sonarr) "series" else "movies")
+                        Text(
+                            servers[kind]?.toString() ?: "Not set up: needed to search for and download " +
+                                if (kind == ArrKind.Sonarr) "series" else "movies",
+                        )
                     },
                     modifier = with(focus) { Modifier.trackFocus(kind.name, keys) },
                 )
@@ -156,8 +161,10 @@ fun LanguagesScreen(kind: LanguageKind, settings: PlayerSettings, onAdd: () -> U
         Text(
             when (kind) {
                 LanguageKind.Audio -> "The first language a video has is played. None: the file's default track."
-                LanguageKind.Subtitles -> "The first language a video has is shown. None: subtitles are off, " +
-                    "except forced ones."
+
+                LanguageKind.Subtitles ->
+                    "The first language a video has is shown. None: subtitles are off, " +
+                        "except forced ones."
             },
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,

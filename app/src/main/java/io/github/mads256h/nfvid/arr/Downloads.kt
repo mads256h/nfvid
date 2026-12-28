@@ -1,12 +1,12 @@
 package io.github.mads256h.nfvid.arr
 
+import kotlinx.serialization.json.JsonObject
+import okhttp3.HttpUrl
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.hours
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
-import kotlinx.serialization.json.JsonObject
-import okhttp3.HttpUrl
 
 /** A movie (Radarr) or series (Sonarr) found by a search. */
 data class SearchResult(
@@ -79,10 +79,9 @@ data class Download(
 
     companion object {
         /** Groups [records] of one server by download, newest first. */
-        internal fun group(kind: ArrKind, records: List<QueueRecord>): List<Download> =
-            records.groupBy { it.downloadId ?: "id:${it.id}" }
-                .map { (id, group) -> of(kind, "${kind.name}:$id", group) }
-                .sortedByDescending { it.added.orEmpty() }
+        internal fun group(kind: ArrKind, records: List<QueueRecord>): List<Download> = records.groupBy { it.downloadId ?: "id:${it.id}" }
+            .map { (id, group) -> of(kind, "${kind.name}:$id", group) }
+            .sortedByDescending { it.added.orEmpty() }
 
         private fun of(kind: ArrKind, key: String, records: List<QueueRecord>): Download {
             val first = records.first()
@@ -151,10 +150,15 @@ data class Download(
 
         internal fun statusLabel(status: String?, state: String?): String = when (state) {
             "importBlocked" -> "Import blocked"
+
             "importPending" -> "Waiting to import"
+
             "importing" -> "Importing"
+
             "imported" -> "Imported"
+
             "failedPending", "failed" -> "Failed"
+
             else -> when (status) {
                 "queued" -> "Queued"
                 "paused" -> "Paused"

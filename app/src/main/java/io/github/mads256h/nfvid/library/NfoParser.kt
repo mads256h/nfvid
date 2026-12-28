@@ -107,18 +107,17 @@ object NfoParser {
     }
 
     /** All `<ratings>` entries (default first), scaled values kept as written. */
-    private fun ratings(root: Element): List<Rating> =
-        root.sub("ratings")?.children()?.filter { it.tagName() == "rating" }.orEmpty()
-            .sortedByDescending { it.attr("default") == "true" }
-            .mapNotNull { r ->
-                val value = r.sub("value")?.text()?.number() ?: return@mapNotNull null
-                Rating(
-                    source = r.attr("name").ifEmpty { "Rating" },
-                    value = value,
-                    max = r.attr("max").toDoubleOrNull() ?: 10.0,
-                    votes = r.field("votes")?.toLongOrNull(),
-                )
-            }
+    private fun ratings(root: Element): List<Rating> = root.sub("ratings")?.children()?.filter { it.tagName() == "rating" }.orEmpty()
+        .sortedByDescending { it.attr("default") == "true" }
+        .mapNotNull { r ->
+            val value = r.sub("value")?.text()?.number() ?: return@mapNotNull null
+            Rating(
+                source = r.attr("name").ifEmpty { "Rating" },
+                value = value,
+                max = r.attr("max").toDoubleOrNull() ?: 10.0,
+                votes = r.field("votes")?.toLongOrNull(),
+            )
+        }
 
     /** A decimal number, also with a decimal comma ("23,976"). */
     private fun String.number(): Double? = trim().replace(',', '.').toDoubleOrNull()

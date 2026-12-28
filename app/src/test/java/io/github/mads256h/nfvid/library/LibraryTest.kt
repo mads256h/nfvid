@@ -35,8 +35,7 @@ class LibraryTest {
 
     @Test
     fun libraryDetection() {
-        fun listing(vararg folders: String) =
-            DirectoryListing(base, folders.map { entry(it, true) }, emptyList(), emptyList())
+        fun listing(vararg folders: String) = DirectoryListing(base, folders.map { entry(it, true) }, emptyList(), emptyList())
         assertEquals(2, LibraryFolder.libraryOf(listing("A (2000) {tmdb=1}", "B (2001) {tmdb=2}", "extras"))?.size)
         assertNull(LibraryFolder.libraryOf(listing("movies", "series", "C (2002) {tmdb=3}")))
         assertNull(LibraryFolder.libraryOf(listing()))
@@ -208,7 +207,8 @@ class LibraryTest {
         assertEquals("S01E01", withNfo.code)
         assertEquals("x", Episode(entry("x.mkv"), null).title)
 
-        val second = Episode(entry("y.mkv"), Metadata(MediaKind.Episode, season = 1, episode = 2, premiered = "2015-12-21", durationSeconds = 2600))
+        val second =
+            Episode(entry("y.mkv"), Metadata(MediaKind.Episode, season = 1, episode = 2, premiered = "2015-12-21", durationSeconds = 2600))
         val details = SeasonDetails(Season(1, base, null), listOf(second, withNfo).sortedWith(SeasonDetails.ORDER))
         assertEquals(listOf("S01E01", "S01E02"), details.episodes.map { it.code })
         assertEquals("2015-12-14", details.firstAired)
@@ -231,16 +231,22 @@ class LibraryTest {
     @Test
     fun collections() {
         val names = listOf(
-            "Aliens (1986) {tmdb=679}", "Alien (1979) {tmdb=348}", "Fight Club (1999) {tmdb=550}",
-            "Mad Max - Fury Road (2015) {tmdb=76341}", "The Two Towers (2002) {tmdb=121}",
+            "Aliens (1986) {tmdb=679}",
+            "Alien (1979) {tmdb=348}",
+            "Fight Club (1999) {tmdb=550}",
+            "Mad Max - Fury Road (2015) {tmdb=76341}",
+            "The Two Towers (2002) {tmdb=121}",
             "The Fellowship of the Ring (2001) {tmdb=120}",
         )
         val folders = names.map { LibraryFolder.parse(entry(it, folder = true))!! }
         val alien = MovieCollection("Alien Collection", "8091")
         val rings = MovieCollection("The Lord of the Rings Collection", null)
         val collections = mapOf(
-            "Alien" to alien, "Aliens" to alien, "Mad Max - Fury Road" to MovieCollection("Mad Max Collection", "8945"),
-            "The Two Towers" to rings, "The Fellowship of the Ring" to rings,
+            "Alien" to alien,
+            "Aliens" to alien,
+            "Mad Max - Fury Road" to MovieCollection("Mad Max Collection", "8945"),
+            "The Two Towers" to rings,
+            "The Fellowship of the Ring" to rings,
         )
         val entries = LibraryEntry.grouped(folders, { collections[it.title] }, { it.year })
         assertEquals(

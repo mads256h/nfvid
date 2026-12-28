@@ -2,10 +2,10 @@
 
 package io.github.mads256h.nfvid.browse
 
-import java.time.Instant
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.UseSerializers
 import okhttp3.HttpUrl
+import java.time.Instant
 
 @Serializable
 data class DirectoryEntry(val name: String, val url: HttpUrl)
@@ -42,8 +42,7 @@ private val VIDEO_EXTENSIONS = setOf(
     "vob", "webm", "wmv",
 )
 
-fun isVideoFileName(name: String): Boolean =
-    name.substringAfterLast('.', "").lowercase() in VIDEO_EXTENSIONS
+fun isVideoFileName(name: String): Boolean = name.substringAfterLast('.', "").lowercase() in VIDEO_EXTENSIONS
 
 /**
  * Compares strings case-insensitively, with runs of digits compared as numbers,

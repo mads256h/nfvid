@@ -129,7 +129,7 @@ Package `io.github.mads256h.nfvid`:
   nfo, thumbnail, SxxEyy fallback from the file name) and `SeasonDetails`
   (air dates, total runtime, format). The nfo files have no per-season text;
   season plots would need another source (e.g. TMDB).
-  `LibraryEntry` (Collections.kt) groups movies of the same collection (two
+  `LibraryEntry` groups movies of the same collection (two
   or more present) into one grid card; a grid that groups loads all items
   first. There is no collection artwork locally: the card uses the first
   movie's poster.
@@ -282,6 +282,10 @@ nix develop --command ./gradlew assembleDebug
 ```
 
 - Never rely on host-installed SDK/JDK; add new tooling to the flake.
+- Keep `ktlint --relative 'app/src/**/*.kt' '*.kts' 'app/*.kts'` clean
+  (`ktlint -F` fixes most). Its settings are in `.editorconfig`: Kotlin's
+  coding conventions (`intellij_idea`), 140 columns, Composable functions
+  named like classes.
 - `compileSdk` / `buildToolsVersion` in `app/build.gradle.kts` must stay in
   sync with `platformVersion` / `buildToolsVersion` in `flake.nix`, and the
   TV API level with `tvPlatformVersion`.

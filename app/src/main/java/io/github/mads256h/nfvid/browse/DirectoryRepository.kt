@@ -3,10 +3,6 @@ package io.github.mads256h.nfvid.browse
 import android.os.SystemClock
 import android.util.Log
 import io.github.mads256h.nfvid.data.asDirectory
-import java.io.IOException
-import java.net.ConnectException
-import java.net.SocketTimeoutException
-import java.net.UnknownHostException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,6 +12,10 @@ import okhttp3.HttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.coroutines.executeAsync
+import java.io.IOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
 
 /** A directory could not be listed. [message] is meant to be shown to the user. */
 class BrowseException(override val message: String, cause: Throwable? = null) : Exception(message, cause)
@@ -26,8 +26,7 @@ class BrowseException(override val message: String, cause: Throwable? = null) : 
  */
 class DirectoryRepository(private val client: OkHttpClient) {
     private val cache = object : LinkedHashMap<HttpUrl, DirectoryListing>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<HttpUrl, DirectoryListing>) =
-            size > CACHE_SIZE
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<HttpUrl, DirectoryListing>) = size > CACHE_SIZE
     }
 
     private val changeCount = MutableStateFlow(0L)
